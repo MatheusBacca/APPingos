@@ -44,6 +44,7 @@ export type TipoNotificacao =
   | 'meta_cumprida'
   | 'meta_comemorada'
   | 'app_atualizado'
+  | 'open_finance_novidades'
 
 export interface Notificacao {
   id: string
@@ -402,6 +403,31 @@ export function textoDaNotificacao(n: Notificacao): TextoNotificacao {
       }
     }
 
+    /*
+      O que a sincronização com o banco trouxe. Sem ator, como `app_atualizado`:
+      quem insere é `avisar_novidades_open_finance()`, ao fim da rodada. O corpo
+      diz quantos ainda esperam destino — é o que decide se vale abrir a caixa
+      de entrada agora.
+
+      Sem valores, de propósito, embora `dados` os guarde: o texto vai também
+      para o e-mail, e o sino não segue o olho de Orçamentos. O total do extrato
+      fica na tela de novidades, que esconde os valores com o olho fechado.
+    */
+    case 'open_finance_novidades': {
+      const novas = Math.max(0, Math.trunc(Number(d.novas) || 0))
+      const naCaixa = Math.max(0, Math.trunc(Number(d.na_caixa) || 0))
+      return {
+        titulo: novas === 1
+          ? '1 lançamento novo do banco'
+          : `${novas} lançamentos novos do banco`,
+        corpo: naCaixa > 0
+          ? (naCaixa === 1 ? '1 espera destino na caixa de entrada' : `${naCaixa} esperam destino na caixa de entrada`)
+          : 'Todos já têm destino',
+        rota: n.rota ?? '/orcamentos/open-finance/novidades',
+        icone: 'LandmarkIcon',
+      }
+    }
+
     default:
       return {
         titulo: 'Novidade no APPingos',
@@ -550,10 +576,11 @@ export type CategoriaNotificacao =
   | 'lembretes'
   | 'pins'
   | 'metas'
+  | 'open_finance'
   | 'app'
 
 /**
- * Vinte tipos em nove interruptores.
+ * Vinte e um tipos em dez interruptores.
  *
  * A tabela do banco é por TIPO, e a tela é por CATEGORIA: uma caixa com
  * dezoito chaves é uma caixa que ninguém configura. O agrupamento vive aqui, e
@@ -577,6 +604,7 @@ export const TIPOS_DA_CATEGORIA: Record<CategoriaNotificacao, TipoNotificacao[]>
   lembretes: ['lembrete_filmes', 'viagem_perto', 'viagem_terminou'],
   pins: ['pins_ganhos'],
   metas: ['meta_cumprida', 'meta_comemorada'],
+  open_finance: ['open_finance_novidades'],
   app: ['app_atualizado'],
 }
 
@@ -591,6 +619,7 @@ export const CATEGORIA_ROTULO: Record<CategoriaNotificacao, string> = {
   lembretes: 'Lembretes',
   pins: 'Pins',
   metas: 'Metas',
+  open_finance: 'Open Finance',
   app: 'Novidades do app',
 }
 
@@ -603,6 +632,7 @@ export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
   lembretes: 'Domingo de filmes, a viagem que se aproxima e a que acabou de terminar.',
   pins: 'Quando a outra pessoa conquista Pins, e por quê.',
   metas: 'Quando uma meta compartilhada com você é cumprida, e quando comemoram a sua.',
+  open_finance: 'Quando a sincronização com o seu banco traz lançamentos novos.',
   app: 'Quando uma versão nova entra no ar, com o que ela trouxe.',
 }
 

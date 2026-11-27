@@ -261,10 +261,10 @@ describe('categoriasDePreferencia', () => {
   it('sem linha nenhuma, tudo ligado', () => {
     const cats = categoriasDePreferencia([])
 
-    // Nove desde que "Metas" entrou — o número está escrito para quebrar
+    // Dez desde que "Open Finance" entrou — o número está escrito para quebrar
     // quando uma categoria for acrescentada sem revisar esta tela. Ele já
-    // cumpriu o papel três vezes (Fotos, Pins, Metas); mantenha-o literal.
-    expect(cats).toHaveLength(9)
+    // cumpriu o papel quatro vezes (Fotos, Pins, Metas, Open Finance); mantenha-o literal.
+    expect(cats).toHaveLength(10)
     expect(cats.every(c => c.app === 'ligado' && c.email === 'ligado')).toBe(true)
   })
 
