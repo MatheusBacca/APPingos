@@ -31,6 +31,10 @@ export interface ConexaoBancaria {
   status: string
   consentimento_expira_em: string | null
   sincronizado_em: string | null
+  /** Quando o banco atualizou os dados na Pluggy (`item.lastUpdatedAt`). */
+  atualizada_na_pluggy_em: string | null
+  /** A data do lançamento mais recente desta conexão (YYYY-MM-DD). */
+  ultimo_lancamento: string | null
   erro_sincronizacao: string | null
   conectado_em: string
   contas: ContaBancaria[]
@@ -56,7 +60,7 @@ export function useConexoesBancarias() {
         .from('conexao_bancaria')
         .select(`
           id, item_id, banco, instituicao, banco_logo_url, status, consentimento_expira_em,
-          sincronizado_em, erro_sincronizacao, conectado_em,
+          sincronizado_em, atualizada_na_pluggy_em, erro_sincronizacao, conectado_em,
           contas:conta_bancaria(
             id, tipo, nome, numero, apelido, destino, space_id, saldo, saldo_atualizado_em, bandeira, nivel,
             cartoes:cartao_bancario(id, final, apelido, destino, space_id)
@@ -66,8 +70,28 @@ export function useConexoesBancarias() {
 
       if (error) throw error
 
-      return ((data ?? []) as unknown as ConexaoBancaria[]).map(c => ({
+      const conexoes = (data ?? []) as unknown as Omit<ConexaoBancaria, 'ultimo_lancamento'>[]
+
+      /*
+        O lançamento mais recente de cada conexão: uma consulta por banco, que
+        são poucos, cada uma devolvendo uma linha. Um agregado por conexão
+        pediria uma view ou RPC só para isto.
+      */
+      const ultimos = await Promise.all(conexoes.map(async (c) => {
+        const { data: ultimo, error: erroUltimo } = await supabase
+          .from('transacao_bancaria')
+          .select('data')
+          .eq('conexao_id', c.id)
+          .order('data', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (erroUltimo) throw erroUltimo
+        return (ultimo?.data as string | undefined) ?? null
+      }))
+
+      return conexoes.map((c, i) => ({
         ...c,
+        ultimo_lancamento: ultimos[i] ?? null,
         // Cartões primeiro: são eles que a pessoa vem aqui designar.
         contas: [...c.contas]
           .sort((a, b) => a.tipo === b.tipo ? a.nome.localeCompare(b.nome, 'pt-BR') : a.tipo === 'cartao' ? -1 : 1)

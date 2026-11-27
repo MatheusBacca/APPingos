@@ -208,3 +208,85 @@ export function ultimaSemNovidade(
   if (!ultima) return true
   return sinc - Date.parse(ultima.fim) > intervaloMs
 }
+
+// ---------------------------------------------------------------------------
+// Os três horários de cada banco
+// ---------------------------------------------------------------------------
+
+const FUSO = 'America/Sao_Paulo'
+const DIA_NO_FUSO = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit' })
+const HORA_NO_FUSO = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' })
+
+function diaAntes(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number) as [number, number, number]
+  const data = new Date(Date.UTC(a, m - 1, d - 1))
+  return data.toISOString().slice(0, 10)
+}
+
+function diaPorExtenso(dia: string, hoje: string): string {
+  if (dia === hoje) return 'hoje'
+  if (dia === diaAntes(hoje)) return 'ontem'
+  const [a, m, d] = dia.split('-').map(Number) as [number, number, number]
+  const nome = new Date(a, m - 1, d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })
+  return a === Number(hoje.slice(0, 4)) ? nome : `${nome} de ${a}`
+}
+
+/**
+ * "hoje às 07:00", "ontem às 21:52" ou "24 de novembro às 07:00", em Brasília.
+ *
+ * O fuso é fixo, e não o de quem olha: a pergunta é "o banco já mandou o de
+ * ontem?", e ontem é o dia do banco. `hoje` (YYYY-MM-DD) vem de fora para o
+ * teste não depender do relógio.
+ */
+export function quandoFoi(iso: string, hoje: string): string {
+  const instante = new Date(iso)
+  if (Number.isNaN(instante.getTime())) return ''
+  return `${diaPorExtenso(DIA_NO_FUSO.format(instante), hoje)} às ${HORA_NO_FUSO.format(instante)}`
+}
+
+/** "hoje", "ontem" ou "24 de novembro", para uma data de calendário (o lançamento). */
+export function diaDoLancamento(dia: string, hoje: string): string {
+  return diaPorExtenso(dia, hoje)
+}
+
+export interface HorariosDoBanco {
+  /** Quando o banco atualizou os dados no MeuPluggy (`item.lastUpdatedAt`). */
+  atualizada_na_pluggy_em: string | null
+  /** Quando o APPingos leu da Pluggy pela última vez. */
+  sincronizado_em: string | null
+  /** A data do lançamento mais recente que o banco mandou (YYYY-MM-DD). */
+  ultimo_lancamento: string | null
+}
+
+export interface LinhaDoHorario {
+  chave: 'banco' | 'appingos' | 'lancamento'
+  rotulo: string
+  valor: string
+}
+
+/**
+ * Os três horários de um banco, na ordem em que o dado anda: o banco atualiza
+ * o MeuPluggy, o APPingos lê a Pluggy, e o lançamento mais novo diz até onde o
+ * banco de fato mandou. É a comparação dos três que mostra onde está o atraso:
+ * banco atualizado ontem com o último lançamento de três dias atrás é o banco
+ * que ainda não compartilhou, e não o app.
+ */
+export function horariosDoBanco(b: HorariosDoBanco, hoje: string): LinhaDoHorario[] {
+  return [
+    {
+      chave: 'banco',
+      rotulo: 'Banco atualizou',
+      valor: b.atualizada_na_pluggy_em ? quandoFoi(b.atualizada_na_pluggy_em, hoje) : 'ainda não informou',
+    },
+    {
+      chave: 'appingos',
+      rotulo: 'APPingos sincronizou',
+      valor: b.sincronizado_em ? quandoFoi(b.sincronizado_em, hoje) : 'ainda não',
+    },
+    {
+      chave: 'lancamento',
+      rotulo: 'Último lançamento',
+      valor: b.ultimo_lancamento ? diaDoLancamento(b.ultimo_lancamento, hoje) : 'nenhum ainda',
+    },
+  ]
+}

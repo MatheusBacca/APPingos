@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   agruparEmRodadas,
   agruparPorConta,
+  horariosDoBanco,
+  quandoFoi,
   resumoDe,
   rodadaDoAviso,
   situacaoDaNovidade,
@@ -172,5 +174,32 @@ describe('o aviso no sino', () => {
   it('tem interruptor próprio nas preferências', () => {
     expect(CATEGORIAS).toContain('open_finance')
     expect(TIPOS_DA_CATEGORIA.open_finance).toEqual(['open_finance_novidades'])
+  })
+})
+
+describe('horariosDoBanco', () => {
+  const hoje = '2026-11-27'
+
+  it('mostra os três horários em Brasília, com hoje e ontem por nome', () => {
+    const linhas = horariosDoBanco({
+      atualizada_na_pluggy_em: '2026-11-27T00:52:43Z', // 26/11 às 21:52 em Brasília
+      sincronizado_em: '2026-11-27T10:00:43Z',
+      ultimo_lancamento: '2026-11-24',
+    }, hoje)
+    expect(linhas.map(l => [l.rotulo, l.valor])).toEqual([
+      ['Banco atualizou', 'ontem às 21:52'],
+      ['APPingos sincronizou', 'hoje às 07:00'],
+      ['Último lançamento', '24 de novembro'],
+    ])
+  })
+
+  it('diz o que ainda não aconteceu, em vez de deixar vazio', () => {
+    const linhas = horariosDoBanco({ atualizada_na_pluggy_em: null, sincronizado_em: null, ultimo_lancamento: null }, hoje)
+    expect(linhas.map(l => l.valor)).toEqual(['ainda não informou', 'ainda não', 'nenhum ainda'])
+  })
+
+  it('põe o ano quando não é o deste ano, e atravessa a virada do mês', () => {
+    expect(quandoFoi('2025-12-31T15:00:00Z', '2026-01-01')).toBe('ontem às 12:00')
+    expect(quandoFoi('2025-11-20T15:00:00Z', '2026-01-10')).toBe('20 de novembro de 2025 às 12:00')
   })
 })

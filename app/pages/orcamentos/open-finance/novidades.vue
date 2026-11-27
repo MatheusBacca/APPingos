@@ -17,11 +17,15 @@ import { InboxIcon, LandmarkIcon, RefreshCwIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatarDia, formatarDiaCurto, hojeIso, somarDias } from '@/lib/datas'
+import { formatarDiaCurto, hojeIso } from '@/lib/datas'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { useNovidadesOpenFinance } from '~/composables/useNovidadesOpenFinance'
+import { useConexoesBancarias } from '~/composables/useContasBancarias'
+import type { ConexaoBancaria } from '~/composables/useContasBancarias'
+import { nomeDoBanco } from '~/lib/instituicoes'
 import {
   ROTULO_DA_SITUACAO,
+  quandoFoi,
   rodadaDoAviso,
   situacaoDaNovidade,
   ultimaSemNovidade,
@@ -49,15 +53,17 @@ const semNovidadeNaUltima = computed(() =>
 )
 
 const hoje = hojeIso()
-const ontem = somarDias(hoje, -1)
 
-/** "hoje às 07:00", "ontem às 07:00" ou "24 de novembro às 07:00", no fuso de quem olha. */
+/** "hoje às 07:00", "ontem às 21:52" ou "24 de novembro às 07:00", em Brasília. */
 function quando(iso: string): string {
-  const d = new Date(iso)
-  const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  const hora = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-  const nome = dia === hoje ? 'hoje' : dia === ontem ? 'ontem' : formatarDia(dia)
-  return `${nome} às ${hora}`
+  return quandoFoi(iso, hoje)
+}
+
+const { data: conexoes } = useConexoesBancarias()
+
+function bancoDaConexao(c: ConexaoBancaria): string {
+  const corrente = c.contas.find(x => x.tipo === 'conta') ?? c.contas[0]
+  return nomeDoBanco(c, corrente?.nome ?? '')
 }
 
 function maiuscula(s: string): string {
@@ -132,16 +138,27 @@ function parcela(l: LinhaDeNovidade): string {
 
     <template v-else>
       <!-- A pergunta de todo dia: a última sincronização trouxe algo? -->
-      <div
-        v-if="data.ultimaSincronizacao"
-        class="flex items-start gap-3 rounded-xl border bg-card px-4 py-3 text-sm"
-        data-testid="ultima-sincronizacao"
-      >
-        <RefreshCwIcon class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <p>
-          Última sincronização {{ quando(data.ultimaSincronizacao) }}.
-          <span v-if="semNovidadeNaUltima" class="text-muted-foreground">
-            Ela não trouxe nada novo: o banco ainda não mandou lançamentos depois
+      <!--
+        Um banco por linha, com os três horários: quando o banco atualizou, quando
+        o APPingos sincronizou e o último lançamento. É aqui que se vê se a
+        demora é do banco ou do app.
+      -->
+      <div class="divide-y rounded-xl border bg-card" data-testid="horarios-dos-bancos">
+        <div v-for="c in conexoes ?? []" :key="c.id" class="space-y-1.5 px-4 py-3">
+          <p class="flex items-center gap-2 text-sm font-medium">
+            <SeloDoBanco :banco="bancoDaConexao(c)" tamanho="xs" />
+            {{ bancoDaConexao(c) || 'Banco' }}
+          </p>
+          <HorariosDoBanco :horarios="c" />
+        </div>
+        <p
+          v-if="data.ultimaSincronizacao && semNovidadeNaUltima"
+          class="flex items-start gap-2 px-4 py-3 text-sm text-muted-foreground"
+        >
+          <RefreshCwIcon class="mt-0.5 size-4 shrink-0" />
+          <span>
+            A sincronização de {{ quando(data.ultimaSincronizacao) }} não trouxe nada novo: os bancos ainda não
+            mandaram lançamentos depois
             <template v-if="rodadas[0]">dos que chegaram {{ quando(rodadas[0].fim) }}</template><template v-else>da anterior</template>.
           </span>
         </p>
