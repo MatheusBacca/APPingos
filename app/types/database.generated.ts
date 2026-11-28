@@ -3069,6 +3069,10 @@ export type Database = {
         Args: { p_dados: Json; p_media: string }
         Returns: undefined
       }
+      avisar_novidades_open_finance: {
+        Args: { p_desde: string; p_user: string }
+        Returns: number
+      }
       avisar_viagens_concluidas: { Args: never; Returns: number }
       avisar_viagens_proximas: { Args: never; Returns: number }
       can_access_entry: { Args: { p_entry: string }; Returns: boolean }
