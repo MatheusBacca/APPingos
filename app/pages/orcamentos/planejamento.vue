@@ -11,6 +11,12 @@
  *     a projeção de uma pessoa nunca lê a renda da outra).
  *   - **Mês do casal** — valor central − parcelas do mês − aportes em metas do
  *     casal. Só existe num espaço compartilhado.
+ *   - **Mês de <outro>** — o planejamento ATIVO do outro membro contra o mês dele,
+ *     quando ele abriu "Planejar por mim" (ver Espaços › Suas finanças). O
+ *     realizado aparece só no que ele abriu (salário, gastos do Pessoal).
+ *
+ * Embaixo, os planejamentos: cada pessoa tem quantos quiser e um ativo, que o
+ * "Meu mês" compara com o mês de verdade (previsto × realizado).
  *
  * As duas leem gavetas diferentes ao mesmo tempo — o pessoal e o compartilhado —
  * com `useEspacoQuery`, o mesmo par de primitivas que os gastos pessoais usam em
@@ -34,6 +40,11 @@ import type { LinhaDaProjecao } from '~/components/ProjecaoCartao.vue'
 import { useMembros } from '~/composables/useMembros'
 import { useProjecoesDoMes } from '~/composables/useProjecoesDoMes'
 import { useMeusCompartilhamentos } from '~/composables/useRenda'
+import { useConcessoesDoEspaco, useGastosDoMesDe, useOutrosMembros, useSalarioDe } from '~/composables/useFinancasCompartilhadas'
+import { usePlanejamentosDe } from '~/composables/usePlanejamentos'
+import { useUsuarioId } from '~/composables/useUsuarioId'
+import { rotuloDoEscopo, type EscopoFinancas, type RealizadoDoMes } from '~/lib/financas-compartilhadas'
+import { somaDosAportes } from '~/types/meta'
 import { useSpaceStore } from '~/stores/space'
 
 // Tela de dado: ocupa a largura inteira no computador (ver layouts/default.vue).
@@ -61,9 +72,65 @@ const {
   contribuicoes,
   carregandoContribuicoes,
   mesDoCasal,
+  comprasPessoais,
+  aportesPessoais,
 } = useProjecoesDoMes(competencia)
 
 const compartilhamentos = useMeusCompartilhamentos()
+
+// ---- Planejamentos: o meu ativo, e o do outro quando ele abriu --------------------
+
+/*
+ * O "previsto × realizado" usa o mesmo mês das projeções acima. O meu realizado
+ * é sempre conhecido; o do outro, só no que ele abriu — o resto é `null`, e o
+ * cartão diz "não aberto" em vez de zero.
+ */
+const usuarioId = useUsuarioId()
+const { data: meusPlanos } = usePlanejamentosDe(usuarioId)
+const meuPlanoAtivo = computed(() => meusPlanos.value?.find(p => p.ativo) ?? null)
+
+const meuRealizado = computed<RealizadoDoMes>(() => ({
+  salario: salario.value,
+  contribuicoes: contribuicoesEmReais.value.reduce((t, c) => t + (c.valor ?? 0), 0),
+  gastos: (comprasPessoais.value ?? []).map(c => ({ categoria: c.categoria?.nome ?? null, valor: c.valor })),
+  aportes: somaDosAportes(aportesPessoais.value),
+}))
+
+const outros = useOutrosMembros()
+/** No casal, a outra pessoa. Num espaço de mais gente, a primeira — a tela de finanças lista todos. */
+const outro = computed(() => (espacoCasal.value ? outros.value[0] ?? null : null))
+const concessoes = useConcessoesDoEspaco(espacoCasal)
+const abertosDoOutro = computed(() => concessoes.data.value?.get(outro.value?.user_id ?? '') ?? new Set<EscopoFinancas>())
+const abriu = (e: EscopoFinancas) => abertosDoOutro.value.has(e)
+
+const outroId = computed(() => outro.value?.user_id ?? null)
+const { data: planosDoOutro } = usePlanejamentosDe(outroId, () => abriu('planejar'))
+const planoAtivoDoOutro = computed(() => planosDoOutro.value?.find(p => p.ativo) ?? null)
+const salarioDoOutro = useSalarioDe(outroId, competencia, () => abriu('salario'))
+const gastosDoOutro = useGastosDoMesDe(outroId, competencia, () => abriu('gastos'))
+
+const realizadoDoOutro = computed<RealizadoDoMes>(() => ({
+  salario: abriu('salario') ? salarioDoOutro.data.value ?? null : null,
+  gastos: abriu('gastos') ? gastosDoOutro.data.value?.gastos ?? null : null,
+  aportes: abriu('gastos') ? gastosDoOutro.data.value?.aportes ?? null : null,
+}))
+
+/** O que falta para o realizado do outro ficar completo — dito com o nome da categoria. */
+const naoAbertosDoOutro = computed(() =>
+  (['salario', 'gastos'] as const).filter(e => !abriu(e)).map(rotuloDoEscopo),
+)
+
+const nomes = computed(() => Object.fromEntries((membros.value ?? []).map(m => [m.user_id, m.exibicao])))
+
+/** Sugestões de categoria: as do mês e as que os planos já usam. */
+const categorias = computed(() => {
+  const todas = [
+    ...(comprasPessoais.value ?? []).map(c => c.categoria?.nome),
+    ...(gastosDoOutro.data.value?.gastos ?? []).map(g => g.categoria),
+    ...[...(meusPlanos.value ?? []), ...(planosDoOutro.value ?? [])].flatMap(p => p.linhas.map(l => l.categoria)),
+  ].filter((c): c is string => !!c)
+  return [...new Map(todas.map(c => [c.trim().toLowerCase(), c.trim()])).values()].sort((a, b) => a.localeCompare(b, 'pt-BR'))
+})
 
 /*
  * O salário se ajusta daqui também, sem passar por Espaços: muda o valor dali
@@ -161,8 +228,9 @@ const situacao = computed(() => {
       </p>
     </section>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2" :class="outro ? 'xl:grid-cols-3' : ''">
       <!-- ---- Meu mês ---- -->
+      <div class="space-y-4">
       <div v-if="carregandoMeuMes" class="space-y-3 rounded-lg border bg-card p-4">
         <Skeleton v-for="i in 5" :key="i" class="h-6 w-full" />
       </div>
@@ -201,6 +269,16 @@ const situacao = computed(() => {
         <Button size="sm" @click="editandoSalario = true">Cadastrar salário</Button>
       </section>
 
+      <section class="space-y-2 rounded-lg border bg-card p-4">
+        <h2 class="text-sm font-medium">Meu plano × meu mês</h2>
+        <PlanoComparadoCartao v-if="meuPlanoAtivo" :plano="meuPlanoAtivo" :realizado="meuRealizado" />
+        <p v-else class="text-sm text-muted-foreground">
+          Nenhum planejamento ativo. Crie um em "Seus planejamentos", logo abaixo, e ative-o para
+          comparar o previsto com o mês de verdade.
+        </p>
+      </section>
+      </div>
+
       <!-- ---- Mês do casal ---- -->
       <template v-if="espacoCasal">
         <div v-if="carregandoContribuicoes" class="space-y-3 rounded-lg border bg-card p-4">
@@ -218,6 +296,57 @@ const situacao = computed(() => {
           rotulo-aportes="Guardado nas metas do espaço"
         />
       </template>
+
+      <!-- ---- Mês de <outro> ---- -->
+      <section v-if="outro" class="space-y-3 rounded-lg border bg-card p-4">
+        <div>
+          <h2 class="text-sm font-medium">Mês de {{ outro.exibicao }}</h2>
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            O planejamento ativo de {{ outro.exibicao }} contra o mês de verdade — só no que foi aberto para você.
+          </p>
+        </div>
+
+        <p v-if="!abriu('planejar')" class="text-sm text-muted-foreground">
+          {{ outro.exibicao }} ainda não abriu os planejamentos para você. Quem compartilha escolhe
+          em <NuxtLink to="/espacos" class="text-primary underline-offset-2 hover:underline">Espaços › Suas finanças</NuxtLink>.
+        </p>
+        <p v-else-if="!planoAtivoDoOutro" class="text-sm text-muted-foreground">
+          {{ outro.exibicao }} não tem um plano ativo. Você pode criar ou duplicar um em
+          "Planejamentos de {{ outro.exibicao }}", logo abaixo — e só {{ outro.exibicao }} o ativa.
+        </p>
+        <PlanoComparadoCartao v-else :plano="planoAtivoDoOutro" :realizado="realizadoDoOutro" />
+
+        <p v-if="abriu('planejar') && naoAbertosDoOutro.length" class="text-xs text-muted-foreground">
+          Sem {{ naoAbertosDoOutro.join(' e ') }}: o realizado fica em branco nessas partes.
+        </p>
+
+        <NuxtLink
+          v-if="abertosDoOutro.size"
+          :to="`/orcamentos/financas/${outro.user_id}`"
+          class="inline-block text-sm text-primary underline-offset-2 hover:underline"
+        >
+          Ver as finanças de {{ outro.exibicao }}
+        </NuxtLink>
+      </section>
+    </div>
+
+    <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <PlanejamentosLista
+        v-if="usuarioId"
+        :dono="usuarioId"
+        :nome-do-dono="null"
+        :nomes="nomes"
+        :salario="salario"
+        :categorias="categorias"
+      />
+      <PlanejamentosLista
+        v-if="outro && abriu('planejar')"
+        :dono="outro.user_id"
+        :nome-do-dono="outro.exibicao"
+        :nomes="nomes"
+        :salario="realizadoDoOutro.salario"
+        :categorias="categorias"
+      />
     </div>
 
     <ContribuicoesDoCasal

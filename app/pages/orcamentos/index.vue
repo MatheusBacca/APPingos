@@ -558,7 +558,7 @@ function diaEMes(iso: string): string {
 <template>
   <div class="@container space-y-4">
     <!--
-      O cabeçalho do painel: nome, mês e o "Como funciona". As abas de Orçamentos
+      O cabeçalho do painel: nome, mês e o "Como funciona", numa linha só. As abas de Orçamentos
       não aparecem aqui — os cartões são a navegação desta tela.
     -->
     <header class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -567,7 +567,35 @@ function diaEMes(iso: string): string {
         <p class="text-sm text-muted-foreground">Gastos, planejamento, bancos e metas do mês num lugar só.</p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- O mês mora na linha do título, antes das ações. -->
+        <div class="flex items-center gap-1 rounded-lg border bg-card p-1">
+          <Button variant="ghost" size="icon" aria-label="Mês anterior" @click="competencia = somarMeses(competencia, -1)">
+            <ChevronLeftIcon class="size-4" />
+          </Button>
+          <span class="min-w-36 text-center text-sm font-medium">{{ formatarMes(competencia) }}</span>
+          <Button variant="ghost" size="icon" aria-label="Próximo mês" @click="competencia = somarMeses(competencia, 1)">
+            <ChevronRightIcon class="size-4" />
+          </Button>
+
+          <span
+            v-if="situacao !== 'aberto'"
+            class="rounded-full px-2 py-0.5 text-xs"
+            :class="situacao === 'fechado'
+              ? 'bg-muted text-muted-foreground'
+              : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'"
+          >
+            {{ situacao === 'fechado' ? 'Fechado' : 'Já comprometido' }}
+          </span>
+          <button
+            v-if="situacao !== 'aberto'"
+            type="button"
+            class="rounded-full border px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
+            @click="competencia = mesCorrente"
+          >
+            Hoje
+          </button>
+        </div>
         <BotaoOlho />
         <Button variant="outline" class="gap-1.5" @click="comoFunciona = true">
           <CircleHelpIcon class="size-4" />
@@ -576,33 +604,6 @@ function diaEMes(iso: string): string {
       </div>
     </header>
 
-    <section class="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
-      <Button variant="ghost" size="icon" aria-label="Mês anterior" @click="competencia = somarMeses(competencia, -1)">
-        <ChevronLeftIcon class="size-4" />
-      </Button>
-      <span class="min-w-36 text-center text-sm font-medium">{{ formatarMes(competencia) }}</span>
-      <Button variant="ghost" size="icon" aria-label="Próximo mês" @click="competencia = somarMeses(competencia, 1)">
-        <ChevronRightIcon class="size-4" />
-      </Button>
-
-      <span
-        v-if="situacao !== 'aberto'"
-        class="rounded-full px-2 py-0.5 text-xs"
-        :class="situacao === 'fechado'
-          ? 'bg-muted text-muted-foreground'
-          : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'"
-      >
-        {{ situacao === 'fechado' ? 'Fechado' : 'Já comprometido' }}
-      </span>
-      <button
-        v-if="situacao !== 'aberto'"
-        type="button"
-        class="rounded-full border px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
-        @click="competencia = mesCorrente"
-      >
-        Hoje
-      </button>
-    </section>
 
     <!--
       ---- Linha 1: o dinheiro do mês ----

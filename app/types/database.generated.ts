@@ -919,6 +919,73 @@ export type Database = {
           },
         ]
       }
+      financas_compartilhamento: {
+        Row: {
+          created_at: string
+          escopo: string
+          space_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          escopo: string
+          space_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          escopo?: string
+          space_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "financas_compartilhamento_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "space"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      financas_compartilhamento_evento: {
+        Row: {
+          acao: string
+          ator_id: string | null
+          created_at: string
+          escopo: string
+          id: string
+          space_id: string
+          user_id: string
+        }
+        Insert: {
+          acao: string
+          ator_id?: string | null
+          created_at?: string
+          escopo: string
+          id?: string
+          space_id: string
+          user_id: string
+        }
+        Update: {
+          acao?: string
+          ator_id?: string | null
+          created_at?: string
+          escopo?: string
+          id?: string
+          space_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "financas_compartilhamento_evento_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "space"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       foto: {
         Row: {
           aprovada_em: string | null
@@ -2232,6 +2299,88 @@ export type Database = {
         }
         Relationships: []
       }
+      planejamento: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          criado_por: string | null
+          duplicado_de: string | null
+          id: string
+          nome: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          criado_por?: string | null
+          duplicado_de?: string | null
+          id?: string
+          nome: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          criado_por?: string | null
+          duplicado_de?: string | null
+          id?: string
+          nome?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "planejamento_duplicado_de_fkey"
+            columns: ["duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "planejamento"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      planejamento_linha: {
+        Row: {
+          categoria: string | null
+          created_at: string
+          id: string
+          ordem: number
+          planejamento_id: string
+          rotulo: string
+          tipo: string
+          valor: number
+        }
+        Insert: {
+          categoria?: string | null
+          created_at?: string
+          id?: string
+          ordem?: number
+          planejamento_id: string
+          rotulo: string
+          tipo: string
+          valor: number
+        }
+        Update: {
+          categoria?: string | null
+          created_at?: string
+          id?: string
+          ordem?: number
+          planejamento_id?: string
+          rotulo?: string
+          tipo?: string
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "planejamento_linha_planejamento_id_fkey"
+            columns: ["planejamento_id"]
+            isOneToOne: false
+            referencedRelation: "planejamento"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       playlist_faixa: {
         Row: {
           album: string | null
@@ -3050,6 +3199,10 @@ export type Database = {
         }
       }
       assumir_interesse: { Args: { p_interesse: string }; Returns: undefined }
+      ativar_planejamento: {
+        Args: { p_ativo?: boolean; p_planejamento: string }
+        Returns: undefined
+      }
       atualizar_compra: {
         Args: {
           p_categoria_cor?: string
@@ -3201,6 +3354,10 @@ export type Database = {
       }
       devolver_para_caixa: { Args: { p_transacao: string }; Returns: undefined }
       devolver_planos_vencidos: { Args: never; Returns: number }
+      duplicar_planejamento: {
+        Args: { p_nome: string; p_planejamento: string }
+        Returns: string
+      }
       escolher_agrupamento: {
         Args: { p_agrupamento: string }
         Returns: undefined
@@ -3208,6 +3365,78 @@ export type Database = {
       escolher_produto: { Args: { p_produto: string }; Returns: undefined }
       espaco_do_caminho: { Args: { p_nome: string }; Returns: string }
       faxina_notificacoes: { Args: never; Returns: number }
+      financas_aportes_do_mes_de: {
+        Args: { p_competencia: string; p_dono: string }
+        Returns: number
+      }
+      financas_contas_de: {
+        Args: { p_dono: string }
+        Returns: {
+          apelido: string
+          banco: string
+          id: string
+          limite: number
+          limite_disponivel: number
+          nome: string
+          saldo: number
+          saldo_atualizado_em: string
+          tipo: string
+        }[]
+      }
+      financas_extrato_de: {
+        Args: { p_ate: string; p_desde: string; p_dono: string }
+        Returns: {
+          banco: string
+          cartao_final: string
+          categoria_pluggy: string
+          conta_nome: string
+          contraparte_nome: string
+          data: string
+          descricao: string
+          id: string
+          ignorada: boolean
+          pendente: boolean
+          sentido: string
+          valor: number
+        }[]
+      }
+      financas_faturas_de: {
+        Args: { p_dono: string }
+        Returns: {
+          banco: string
+          conta_nome: string
+          fechamento: string
+          id: string
+          limite: number
+          limite_disponivel: number
+          minimo: number
+          total: number
+          vencimento: string
+        }[]
+      }
+      financas_gastos_do_mes_de: {
+        Args: { p_competencia: string; p_dono: string }
+        Returns: {
+          categoria: string
+          compra_id: string
+          data_compra: string
+          descricao: string
+          valor: number
+        }[]
+      }
+      financas_investimentos_de: {
+        Args: { p_dono: string }
+        Returns: {
+          banco: string
+          classe: string
+          id: string
+          nome: string
+          rendimento: number
+          saldo: number
+          tipo: string
+          vencimento: string
+        }[]
+      }
       gerar_codigo_convite: { Args: never; Returns: string }
       ingerir_transacoes: {
         Args: { p_conta: string; p_desde: string; p_linhas: Json }
@@ -3321,6 +3550,14 @@ export type Database = {
         Returns: number
       }
       playlist_e_minha: { Args: { p_playlist: string }; Returns: boolean }
+      pode_editar_planejamento: {
+        Args: { p_planejamento: string }
+        Returns: boolean
+      }
+      pode_ver_financas_de: {
+        Args: { p_dono: string; p_escopo: string }
+        Returns: boolean
+      }
       pode_ver_foto: { Args: { p_foto: string }; Returns: boolean }
       pode_ver_interesse: { Args: { p_interesse: string }; Returns: boolean }
       pode_ver_memoria: { Args: { p_memoria: string }; Returns: boolean }
@@ -3403,6 +3640,10 @@ export type Database = {
       salvar_paradas: {
         Args: { p_paradas: Json; p_roteiro: string }
         Returns: number
+      }
+      salvar_planejamento: {
+        Args: { p_dono: string; p_linhas: Json; p_nome: string; p_planejamento?: string }
+        Returns: string
       }
       salvar_secoes: {
         Args: { p_memoria: string; p_secoes: Json }

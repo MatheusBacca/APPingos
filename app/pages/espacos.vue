@@ -417,6 +417,8 @@ async function onResgatar() {
 
     <SalarioCartao />
 
+    <FinancasCompartilhadasCartao />
+
     <CpfCartao />
 
     <ChavePixCampo />
