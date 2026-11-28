@@ -291,11 +291,9 @@ const CLASSE_TOM = {
           </div>
         </div>
 
+        <HorariosDoBanco :horarios="conexao" class="mt-1" />
         <p class="text-xs text-muted-foreground">
-          <template v-if="conexao.sincronizado_em">
-            Extrato atualizado em {{ formatarDia(dataLocal(conexao.sincronizado_em)) }}.
-          </template>
-          <template v-else>Ainda não sincronizado — o extrato chega uma vez por dia.</template>
+          <template v-if="!conexao.sincronizado_em">Ainda não sincronizado — o extrato chega uma vez por dia.</template>
           <template v-if="conexao.consentimento_expira_em">
             Consentimento válido até {{ formatarDiaCompleto(dataLocal(conexao.consentimento_expira_em)) }}.
           </template>

@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.18.0',
+    titulo: 'O banco avisa o que chegou',
+    descricao: 'Um aviso no sino quando a sincronização com o Open Finance traz lançamentos novos, uma tela com o que cada sincronização trouxe e, em cada banco, quando ele atualizou, quando o APPingos sincronizou e o último lançamento.',
+    data: '2026-11-28',
+  },
+  {
     versao: '1.17.0',
     titulo: 'O acerto entra no salário',
     descricao: 'O Salário do mês virou uma conta: as faturas com o que você vai receber ou deve no acerto, o investido e o que sobra do salário. Um olho ao lado de "Como funciona" esconde os valores de Orçamentos, e os investimentos agora moram no Planejamento.',

@@ -11,7 +11,7 @@
  * Finance o lançamento vira classificação. Quem quer lançar à mão faz isso na
  * Chico Moedas, como sempre.
  */
-import { CreditCardIcon, InboxIcon } from '@lucide/vue'
+import { CreditCardIcon, InboxIcon, LandmarkIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatarPercentual } from '@/lib/dinheiro'
@@ -65,6 +65,12 @@ function ajustar(c: CartaoDaPessoa) {
   <div class="space-y-6">
     <OrcamentosCabecalho titulo="Cartões" subtitulo="Suas faturas abertas, o limite de cada cartão e o extrato esperando destino.">
       <template #acoes>
+        <Button as-child variant="outline" class="gap-1.5">
+          <NuxtLink to="/orcamentos/open-finance/novidades">
+            <LandmarkIcon class="size-4" />
+            Novidades do banco
+          </NuxtLink>
+        </Button>
         <Button as-child class="gap-1.5">
           <NuxtLink to="/orcamentos/open-finance/caixa">
             <InboxIcon class="size-4" />

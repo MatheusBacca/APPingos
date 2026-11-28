@@ -210,7 +210,22 @@ async function tratarWebhook(
   if (!conexao) return
 
   const apiKey = await autenticarPluggy(clientId, clientSecret)
+  const inicio = inicioDaRodada()
   await sincronizarConexao(supabase, apiKey, conexao as Conexao)
+  await avisarNovidades(supabase, [conexao.user_id as string], inicio)
+}
+
+/**
+ * O aviso no sino do que a rodada trouxe (`avisar_novidades_open_finance`), um
+ * por pessoa — não por conexão: quem tem dois bancos recebe um aviso só. A
+ * contagem é do banco, sobre o que foi importado desde `inicio`; rodada sem nada
+ * novo não avisa. Falhar aqui não desfaz a sincronização: o extrato já entrou.
+ */
+async function avisarNovidades(supabase: SupabaseClient, pessoas: string[], inicio: string) {
+  for (const pessoa of new Set(pessoas)) {
+    const { error } = await supabase.rpc('avisar_novidades_open_finance', { p_user: pessoa, p_desde: inicio })
+    if (error) console.error(`aviso de novidades de ${pessoa} não gravado:`, error.message)
+  }
 }
 
 /**
@@ -235,6 +250,7 @@ async function sincronizarTudo(
   if (!conexoes?.length) return { conexoes: 0 }
 
   const apiKey = await autenticarPluggy(clientId, clientSecret)
+  const inicio = inicioDaRodada()
 
   /*
     Uma de cada vez, e não em paralelo: são duas pessoas com poucos bancos, e a
@@ -250,6 +266,7 @@ async function sincronizarTudo(
       resultado[conexao.id] = e instanceof Error ? e.message : String(e)
     }
   }
+  await avisarNovidades(supabase, (conexoes as Conexao[]).map(c => c.user_id), inicio)
   return { conexoes: conexoes.length, resultado }
 }
 
@@ -599,4 +616,15 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
     await registrarErro(e instanceof Error ? e.message : String(e))
     throw e
   }
+}
+
+/**
+ * O instante que separa "chegou nesta rodada" do resto, para o aviso de
+ * novidades. Um minuto para trás porque quem carimba `importada_em` é o relógio
+ * do banco, não o desta função: um descompasso de segundos não pode deixar a
+ * primeira conta da rodada fora da contagem. As rodadas são diárias, então o
+ * minuto a mais nunca alcança a anterior.
+ */
+function inicioDaRodada(): string {
+  return new Date(Date.now() - 60_000).toISOString()
 }
