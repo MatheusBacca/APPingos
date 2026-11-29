@@ -45,6 +45,9 @@ export type TipoNotificacao =
   | 'meta_comemorada'
   | 'app_atualizado'
   | 'open_finance_novidades'
+  | 'financas_compartilhadas'
+  | 'planejamento_sugerido'
+  | 'planejamento_sugestao_decidida'
 
 export interface Notificacao {
   id: string
@@ -145,6 +148,17 @@ export function vezesDe(n: Notificacao): number {
  * porque o banco pode gravar um tipo novo antes de o app instalado no celular
  * ser atualizado.
  */
+/** O nome das categorias de `financas_compartilhamento` — espelha `ESCOPOS` em app/lib/financas-compartilhadas.ts. */
+const ESCOPO_ROTULO: Record<string, string> = {
+  salario: 'Salário e faixas',
+  gastos: 'Gastos do Pessoal',
+  contas: 'Contas e saldos',
+  extrato: 'Extrato do banco',
+  cartoes: 'Faturas dos cartões',
+  investimentos: 'Investimentos e empréstimos',
+  planejar: 'Planejar por mim',
+}
+
 export function textoDaNotificacao(n: Notificacao): TextoNotificacao {
   const d = n.dados ?? {}
   const quem = texto(d, 'ator_nome', 'Alguém')
@@ -428,6 +442,57 @@ export function textoDaNotificacao(n: Notificacao): TextoNotificacao {
       }
     }
 
+    /*
+      Alguém do espaço abriu ou fechou uma categoria das PRÓPRIAS finanças para
+      quem recebe (`registrar_financas_compartilhamento`). Agrupa por pessoa em 10
+      minutos: marcar três categorias seguidas é uma mudança só, e aí o texto
+      deixa de nomear a categoria.
+    */
+    case 'financas_compartilhadas': {
+      const rotulo = ESCOPO_ROTULO[texto(d, 'escopo')] ?? 'uma parte das finanças'
+      return {
+        titulo: vezes > 1
+          ? `${quem} mudou o que compartilha das finanças com você`
+          : d.acao === 'revogou'
+            ? `${quem} deixou de compartilhar: ${rotulo}`
+            : `${quem} compartilhou com você: ${rotulo}`,
+        corpo: 'Veja o que está aberto em Espaços',
+        rota: n.rota ?? '/espacos',
+        icone: 'HandCoinsIcon',
+      }
+    }
+
+    /*
+      Quem tem "Planejar por mim" escreveu uma versão de sugestão — num plano do
+      dono (`novo` falso) ou num plano novo, a proposta. Nada muda até o dono
+      aceitar: por isso o aviso.
+    */
+    case 'planejamento_sugerido':
+      return {
+        titulo: d.novo === true
+          ? `${quem} propôs um planejamento para você`
+          : `${quem} sugeriu uma nova versão do seu planejamento`,
+        corpo: `${texto(d, 'nome', 'Planejamento')} — revise para aceitar ou recusar`,
+        rota: n.rota ?? '/orcamentos/planejamento',
+        icone: 'NotebookPenIcon',
+      }
+
+    /*
+      O dono decidiu a sugestão de quem recebe o aviso: aceita, ela virou a versão
+      vigente; recusada, a versão de antes permaneceu.
+    */
+    case 'planejamento_sugestao_decidida':
+      return {
+        titulo: d.aceita === true
+          ? `${quem} aceitou a sua sugestão`
+          : `${quem} recusou a sua sugestão`,
+        corpo: d.aceita === true
+          ? `${texto(d, 'nome', 'O planejamento')} agora segue a sua versão`
+          : `${texto(d, 'nome', 'O planejamento')} continua na versão de antes`,
+        rota: n.rota ?? '/orcamentos/planejamento',
+        icone: 'NotebookPenIcon',
+      }
+
     default:
       return {
         titulo: 'Novidade no APPingos',
@@ -577,10 +642,11 @@ export type CategoriaNotificacao =
   | 'pins'
   | 'metas'
   | 'open_finance'
+  | 'financas'
   | 'app'
 
 /**
- * Vinte e um tipos em dez interruptores.
+ * Vinte e quatro tipos em onze interruptores.
  *
  * A tabela do banco é por TIPO, e a tela é por CATEGORIA: uma caixa com
  * dezoito chaves é uma caixa que ninguém configura. O agrupamento vive aqui, e
@@ -605,6 +671,7 @@ export const TIPOS_DA_CATEGORIA: Record<CategoriaNotificacao, TipoNotificacao[]>
   pins: ['pins_ganhos'],
   metas: ['meta_cumprida', 'meta_comemorada'],
   open_finance: ['open_finance_novidades'],
+  financas: ['financas_compartilhadas', 'planejamento_sugerido', 'planejamento_sugestao_decidida'],
   app: ['app_atualizado'],
 }
 
@@ -620,6 +687,7 @@ export const CATEGORIA_ROTULO: Record<CategoriaNotificacao, string> = {
   pins: 'Pins',
   metas: 'Metas',
   open_finance: 'Open Finance',
+  financas: 'Finanças compartilhadas',
   app: 'Novidades do app',
 }
 
@@ -633,6 +701,7 @@ export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
   pins: 'Quando a outra pessoa conquista Pins, e por quê.',
   metas: 'Quando uma meta compartilhada com você é cumprida, e quando comemoram a sua.',
   open_finance: 'Quando a sincronização com o seu banco traz lançamentos novos.',
+  financas: 'Quando o outro abre ou fecha as finanças dele para você, sugere uma versão do seu planejamento ou decide a sua sugestão.',
   app: 'Quando uma versão nova entra no ar, com o que ela trouxe.',
 }
 

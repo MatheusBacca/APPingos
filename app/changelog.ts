@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.19.0',
+    titulo: 'Finanças a dois',
+    descricao: 'No espaço do casal, cada um escolhe o que mostra ao outro (contas, extrato, cartões, investimentos, gastos e salário) e pode deixá-lo montar planejamentos por você. As sugestões dele viram versões que você aceita ou recusa, e o Planejamento mostra lado a lado o seu mês, o do espaço e o dele.',
+    data: '2026-11-28',
+  },
+  {
     versao: '1.18.0',
     titulo: 'O banco avisa o que chegou',
     descricao: 'Um aviso no sino quando a sincronização com o Open Finance traz lançamentos novos, uma tela com o que cada sincronização trouxe e, em cada banco, quando ele atualizou, quando o APPingos sincronizou e o último lançamento.',

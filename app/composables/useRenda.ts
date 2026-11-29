@@ -195,7 +195,11 @@ export function useCompartilharRenda() {
       if (error) throw error
     },
     // Abrir o salário muda o que o espaço vê das contribuições (o percentual).
-    onSuccess: () => invalidarPlanejamento(queryClient),
+    onSuccess: () => {
+      invalidarPlanejamento(queryClient)
+      // O cartão "Suas finanças" lê a mesma tabela para o botão do salário.
+      queryClient.invalidateQueries({ predicate: q => q.queryKey.includes('financas') })
+    },
   })
 }
 

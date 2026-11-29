@@ -196,6 +196,37 @@ describe('textoDaNotificacao', () => {
     expect(t.corpo).toContain('remarcar')
     expect(t.rota).toBe('/filmes/e1')
   })
+
+  // Finanças compartilhadas e planejamentos versionados.
+  it('nomeia a categoria aberta ou fechada, e generaliza quando agrupado', () => {
+    const abriu = textoDaNotificacao(notificacao({ tipo: 'financas_compartilhadas', dados: { ator_nome: 'Ana', escopo: 'extrato', acao: 'concedeu' }, rota: '/espacos' }))
+    const fechou = textoDaNotificacao(notificacao({ tipo: 'financas_compartilhadas', dados: { ator_nome: 'Ana', escopo: 'salario', acao: 'revogou' } }))
+    const varias = textoDaNotificacao(notificacao({ tipo: 'financas_compartilhadas', dados: { ator_nome: 'Ana', escopo: 'contas', acao: 'concedeu', vezes: 3 } }))
+
+    expect(abriu.titulo).toBe('Ana compartilhou com você: Extrato do banco')
+    expect(fechou.titulo).toBe('Ana deixou de compartilhar: Salário e faixas')
+    expect(varias.titulo).toBe('Ana mudou o que compartilha das finanças com você')
+  })
+
+  it('diferencia a sugestão de versão da proposta de plano novo', () => {
+    const versao = textoDaNotificacao(notificacao({ tipo: 'planejamento_sugerido', dados: { ator_nome: 'Bia', nome: 'Dezembro', novo: false } }))
+    const proposta = textoDaNotificacao(notificacao({ tipo: 'planejamento_sugerido', dados: { ator_nome: 'Bia', nome: 'Viagem', novo: true } }))
+
+    expect(versao.titulo).toBe('Bia sugeriu uma nova versão do seu planejamento')
+    expect(versao.corpo).toBe('Dezembro — revise para aceitar ou recusar')
+    expect(proposta.titulo).toBe('Bia propôs um planejamento para você')
+  })
+
+  it('conta a quem sugeriu se a sugestão foi aceita ou recusada', () => {
+    const aceita = textoDaNotificacao(notificacao({ tipo: 'planejamento_sugestao_decidida', dados: { ator_nome: 'Ana', nome: 'Dezembro', aceita: true } }))
+    const recusada = textoDaNotificacao(notificacao({ tipo: 'planejamento_sugestao_decidida', dados: { ator_nome: 'Ana', nome: 'Dezembro', aceita: false } }))
+
+    expect(aceita.titulo).toBe('Ana aceitou a sua sugestão')
+    expect(aceita.corpo).toBe('Dezembro agora segue a sua versão')
+    expect(recusada.titulo).toBe('Ana recusou a sua sugestão')
+    expect(recusada.corpo).toBe('Dezembro continua na versão de antes')
+    expect(recusada.rota).toBe('/orcamentos')
+  })
 })
 
 describe('textoDoBadge', () => {
@@ -261,10 +292,10 @@ describe('categoriasDePreferencia', () => {
   it('sem linha nenhuma, tudo ligado', () => {
     const cats = categoriasDePreferencia([])
 
-    // Dez desde que "Open Finance" entrou — o número está escrito para quebrar
-    // quando uma categoria for acrescentada sem revisar esta tela. Ele já
-    // cumpriu o papel quatro vezes (Fotos, Pins, Metas, Open Finance); mantenha-o literal.
-    expect(cats).toHaveLength(10)
+    // Onze desde que "Finanças compartilhadas" entrou — o número está escrito para quebrar
+    // quando uma categoria for acrescentada sem revisar esta tela. Ele já cumpriu
+    // o papel cinco vezes (Fotos, Pins, Metas, Open Finance, Finanças); mantenha-o literal.
+    expect(cats).toHaveLength(11)
     expect(cats.every(c => c.app === 'ligado' && c.email === 'ligado')).toBe(true)
   })
 
