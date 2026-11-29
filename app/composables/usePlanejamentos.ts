@@ -1,22 +1,33 @@
 /**
  * Os planejamentos de uma pessoa — os meus, ou os do outro membro quando ele me
- * deu "planejar".
+ * deu "Planejar por mim" — com as versões e as sugestões.
  *
- * Quem pode o quê está na RLS (supabase/migrations/20261128200000_financas_compartilhadas.sql):
- * o dono faz tudo; quem tem "planejar" cria, duplica e edita só o que escreveu;
- * só o dono troca o ativo. A tela usa `podeEditar`/`podeAtivar` só para não
- * oferecer o botão que o banco recusaria.
+ * Toda escrita passa pelas funções da migration
+ * 20261128210000_planejamentos_versionados.sql, que decidem o que acontece pelo
+ * papel de quem chama: o dono versiona (edita = nova versão vigente); o outro
+ * sugere (vira uma versão de sugestão que o dono aceita ou recusa). A tela usa
+ * `souDono` só para não oferecer o botão que o banco recusaria.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
-import type { LinhaDoPlano, Plano, TipoDaLinha } from '~/lib/financas-compartilhadas'
+import { montarPlano, type EstadoDaVersao, type LinhaDoPlano, type Plano, type TipoDaLinha } from '~/lib/financas-compartilhadas'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 
 type Ref<T> = MaybeRefOrGetter<T>
 
-const SELECT_PLANO = 'id, user_id, criado_por, nome, ativo, duplicado_de, created_at, updated_at, linhas:planejamento_linha(id, tipo, rotulo, valor, categoria, ordem)'
+const SELECT_PLANO = `
+  id, user_id, criado_por, nome, ativo, duplicado_de, created_at, updated_at,
+  versoes:planejamento_versao(
+    id, numero, estado, autor_id, base_versao_id, nome, nota, created_at, decidida_em, decidida_por,
+    linhas:planejamento_linha(id, tipo, rotulo, valor, categoria, ordem)
+  )
+`
 
-/** Os planos de `dono`, o ativo primeiro e depois do mais novo para o mais antigo. */
+/**
+ * Os planos de `dono`: o ativo primeiro, depois do mais novo para o mais antigo.
+ * Uma proposta que o dono recusou (nenhuma vigente, nenhuma pendente) não entra
+ * na lista — fica só como registro no banco.
+ */
 export function usePlanejamentosDe(dono: Ref<string | null | undefined>, habilitado: Ref<boolean> = true) {
   const supabase = useSupabaseClient()
 
@@ -32,23 +43,27 @@ export function usePlanejamentosDe(dono: Ref<string | null | undefined>, habilit
       if (error) throw error
 
       return (data ?? [])
-        .map(p => ({
+        .map(p => montarPlano({
           ...p,
-          linhas: [...(p.linhas ?? [])]
-            .sort((a, b) => a.ordem - b.ordem)
-            .map(l => ({ ...l, tipo: l.tipo as TipoDaLinha, valor: Number(l.valor) })),
+          versoes: (p.versoes ?? []).map(v => ({
+            ...v,
+            estado: v.estado as EstadoDaVersao,
+            linhas: (v.linhas ?? []).map(l => ({ ...l, tipo: l.tipo as TipoDaLinha, valor: Number(l.valor) })),
+          })),
         }))
+        .filter(p => p.vigente || p.sugestoes.length)
         .sort((a, b) => Number(b.ativo) - Number(a.ativo))
     },
   })
 }
 
-/** Regras de botão, as mesmas da RLS. */
+/** Regras de botão, as mesmas das funções do banco. */
 export function usePermissoesDoPlano() {
   const usuarioId = useUsuarioId()
   return {
-    podeEditar: (p: Pick<Plano, 'user_id' | 'criado_por'>) => p.user_id === usuarioId.value || p.criado_por === usuarioId.value,
-    podeAtivar: (p: Pick<Plano, 'user_id'>) => p.user_id === usuarioId.value,
+    souDono: (p: Pick<Plano, 'user_id'>) => p.user_id === usuarioId.value,
+    /** A minha sugestão pendente neste plano, se houver — sugerir de novo a atualiza. */
+    minhaSugestao: (p: Pick<Plano, 'sugestoes'>) => p.sugestoes.find(s => s.autor_id === usuarioId.value) ?? null,
   }
 }
 
@@ -57,21 +72,70 @@ function useInvalidarPlanos() {
   return () => queryClient.invalidateQueries({ queryKey: ['planejamentos'] })
 }
 
-/** Criar (sem `id`) ou salvar um plano, com as linhas, numa transação só (`salvar_planejamento`). */
+/**
+ * Salvar o que escrevi: o dono cria o plano (v1) ou a versão seguinte; o outro
+ * cria uma proposta ou uma sugestão (ou atualiza a pendente dele). A nota é o
+ * recado de quem sugere.
+ */
 export function useSalvarPlano() {
   const supabase = useSupabaseClient()
   const invalidar = useInvalidarPlanos()
 
   return useMutation({
-    mutationFn: async (v: { id?: string, dono: string, nome: string, linhas: LinhaDoPlano[] }) => {
+    mutationFn: async (v: { planoId?: string, dono: string, nome: string, linhas: LinhaDoPlano[], nota?: string | null }) => {
       const { data, error } = await supabase.rpc('salvar_planejamento', {
         p_dono: v.dono,
         p_nome: v.nome,
         p_linhas: v.linhas.map(l => ({ tipo: l.tipo, rotulo: l.rotulo, valor: l.valor, categoria: l.categoria })),
-        ...(v.id ? { p_planejamento: v.id } : {}),
+        ...(v.planoId ? { p_planejamento: v.planoId } : {}),
+        ...(v.nota ? { p_nota: v.nota } : {}),
       })
       if (error) throw error
       return data
+    },
+    onSuccess: invalidar,
+  })
+}
+
+/** O dono aceita (vira a nova vigente) ou recusa (a vigente permanece) uma sugestão. */
+export function useDecidirSugestao() {
+  const supabase = useSupabaseClient()
+  const invalidar = useInvalidarPlanos()
+
+  return useMutation({
+    mutationFn: async (v: { versaoId: string, aceitar: boolean }) => {
+      const { error } = await supabase.rpc('decidir_sugestao', { p_versao: v.versaoId, p_aceitar: v.aceitar })
+      if (error) throw error
+    },
+    onSuccess: invalidar,
+    // Falhou porque a sugestão mudou ou sumiu: recarregar faz o diálogo fechar e avisar.
+    onError: invalidar,
+  })
+}
+
+/** Quem sugeriu retira a própria sugestão pendente (uma proposta de plano novo vai junto). */
+export function useRetirarSugestao() {
+  const supabase = useSupabaseClient()
+  const invalidar = useInvalidarPlanos()
+
+  return useMutation({
+    mutationFn: async (versaoId: string) => {
+      const { error } = await supabase.rpc('retirar_sugestao', { p_versao: versaoId })
+      if (error) throw error
+    },
+    onSuccess: invalidar,
+  })
+}
+
+/** O dono volta a uma versão anterior — ela vira a versão seguinte. */
+export function useRestaurarVersao() {
+  const supabase = useSupabaseClient()
+  const invalidar = useInvalidarPlanos()
+
+  return useMutation({
+    mutationFn: async (versaoId: string) => {
+      const { error } = await supabase.rpc('restaurar_versao', { p_versao: versaoId })
+      if (error) throw error
     },
     onSuccess: invalidar,
   })
@@ -113,7 +177,7 @@ export function useApagarPlano() {
       // `select` para saber se a RLS deixou apagar: sem ele, "não era seu" pareceria sucesso.
       const { data, error } = await supabase.from('planejamento').delete().eq('id', id).select('id')
       if (error) throw error
-      if (!data?.length) throw new Error('Este planejamento não pode ser apagado por você.')
+      if (!data?.length) throw new Error('Só o dono apaga um planejamento.')
     },
     onSuccess: invalidar,
   })

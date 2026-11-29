@@ -2343,37 +2343,91 @@ export type Database = {
       planejamento_linha: {
         Row: {
           categoria: string | null
-          created_at: string
           id: string
           ordem: number
-          planejamento_id: string
           rotulo: string
           tipo: string
           valor: number
+          versao_id: string
         }
         Insert: {
           categoria?: string | null
-          created_at?: string
           id?: string
           ordem?: number
-          planejamento_id: string
           rotulo: string
           tipo: string
           valor: number
+          versao_id: string
         }
         Update: {
           categoria?: string | null
-          created_at?: string
           id?: string
           ordem?: number
-          planejamento_id?: string
           rotulo?: string
           tipo?: string
           valor?: number
+          versao_id?: string
         }
         Relationships: [
           {
-            foreignKeyName: "planejamento_linha_planejamento_id_fkey"
+            foreignKeyName: "planejamento_linha_versao_id_fkey"
+            columns: ["versao_id"]
+            isOneToOne: false
+            referencedRelation: "planejamento_versao"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      planejamento_versao: {
+        Row: {
+          autor_id: string | null
+          base_versao_id: string | null
+          created_at: string
+          decidida_em: string | null
+          decidida_por: string | null
+          estado: string
+          id: string
+          nome: string
+          nota: string | null
+          numero: number | null
+          planejamento_id: string
+        }
+        Insert: {
+          autor_id?: string | null
+          base_versao_id?: string | null
+          created_at?: string
+          decidida_em?: string | null
+          decidida_por?: string | null
+          estado: string
+          id?: string
+          nome: string
+          nota?: string | null
+          numero?: number | null
+          planejamento_id: string
+        }
+        Update: {
+          autor_id?: string | null
+          base_versao_id?: string | null
+          created_at?: string
+          decidida_em?: string | null
+          decidida_por?: string | null
+          estado?: string
+          id?: string
+          nome?: string
+          nota?: string | null
+          numero?: number | null
+          planejamento_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "planejamento_versao_base_versao_id_fkey"
+            columns: ["base_versao_id"]
+            isOneToOne: false
+            referencedRelation: "planejamento_versao"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "planejamento_versao_planejamento_id_fkey"
             columns: ["planejamento_id"]
             isOneToOne: false
             referencedRelation: "planejamento"
@@ -3334,6 +3388,10 @@ export type Database = {
         }
         Returns: string
       }
+      decidir_sugestao: {
+        Args: { p_aceitar: boolean; p_versao: string }
+        Returns: undefined
+      }
       definir_email_notificacoes: {
         Args: { p_ativo: boolean; p_endereco?: string }
         Returns: undefined
@@ -3550,10 +3608,6 @@ export type Database = {
         Returns: number
       }
       playlist_e_minha: { Args: { p_playlist: string }; Returns: boolean }
-      pode_editar_planejamento: {
-        Args: { p_planejamento: string }
-        Returns: boolean
-      }
       pode_ver_financas_de: {
         Args: { p_dono: string; p_escopo: string }
         Returns: boolean
@@ -3637,12 +3691,20 @@ export type Database = {
         Args: { p_aceito: boolean; p_convite: string }
         Returns: undefined
       }
+      restaurar_versao: {
+        Args: { p_versao: string }
+        Returns: string
+      }
+      retirar_sugestao: {
+        Args: { p_versao: string }
+        Returns: undefined
+      }
       salvar_paradas: {
         Args: { p_paradas: Json; p_roteiro: string }
         Returns: number
       }
       salvar_planejamento: {
-        Args: { p_dono: string; p_linhas: Json; p_nome: string; p_planejamento?: string }
+        Args: { p_dono: string; p_linhas: Json; p_nome: string; p_nota?: string; p_planejamento?: string }
         Returns: string
       }
       salvar_secoes: {

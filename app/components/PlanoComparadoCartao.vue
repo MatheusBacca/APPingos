@@ -43,6 +43,7 @@ const totais = computed(() => [
         Ativo
       </span>
       <span class="min-w-0 truncate text-sm font-medium">{{ plano.nome }}</span>
+      <span v-if="plano.vigente" class="shrink-0 rounded-full border px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">v{{ plano.vigente.numero }}</span>
     </div>
 
     <table class="w-full text-sm">

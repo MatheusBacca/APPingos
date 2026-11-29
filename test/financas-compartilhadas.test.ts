@@ -7,12 +7,19 @@ import { describe, expect, it } from 'vitest'
 import {
   ESCOPOS,
   compararPlano,
+  compararVersoes,
+  historicoDoPlano,
   linhasIniciais,
+  montarPlano,
   nomeDaCopia,
   problemaNaLinha,
+  rotuloDaVersao,
   rotuloDoEscopo,
+  sugestaoDesatualizada,
   totaisDoPlano,
   type LinhaDoPlano,
+  type PlanoDoBanco,
+  type VersaoDoPlano,
 } from '~/lib/financas-compartilhadas'
 
 const plano: LinhaDoPlano[] = [
@@ -104,6 +111,120 @@ describe('compararPlano', () => {
   it('categoria do plano sem gasto no mês mede zero', () => {
     const r = compararPlano(plano, { salario: 1, gastos: [], aportes: 0 })
     expect(r.linhas.find(l => l.rotulo === 'Mercado')?.realizado).toBe(0)
+  })
+})
+
+// ---- Versões ------------------------------------------------------------------
+
+const versao = (v: Partial<VersaoDoPlano> & Pick<VersaoDoPlano, 'id' | 'estado'>): VersaoDoPlano => ({
+  numero: null, autor_id: 'a', base_versao_id: null, nome: 'Plano', nota: null,
+  created_at: '2026-11-01T10:00:00Z', decidida_em: null, decidida_por: null, linhas: [], ...v,
+})
+
+const bruto = (versoes: VersaoDoPlano[]): PlanoDoBanco => ({
+  id: 'p', user_id: 'a', criado_por: 'a', nome: 'Plano', ativo: false, duplicado_de: null,
+  created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-01T10:00:00Z', versoes,
+})
+
+describe('montarPlano e historicoDoPlano', () => {
+  const versoes = [
+    versao({ id: 'v1', estado: 'anterior', numero: 1 }),
+    versao({ id: 's-recusada', estado: 'recusada', created_at: '2026-11-03T10:00:00Z' }),
+    versao({ id: 'v2', estado: 'vigente', numero: 2, linhas: [
+      { tipo: 'sai', rotulo: 'B', valor: 2, categoria: null, ordem: 1 },
+      { tipo: 'sai', rotulo: 'A', valor: 1, categoria: null, ordem: 0 },
+    ] }),
+    versao({ id: 's2', estado: 'sugerida', created_at: '2026-11-05T10:00:00Z' }),
+    versao({ id: 's1', estado: 'sugerida', created_at: '2026-11-04T10:00:00Z', autor_id: 'b' }),
+  ]
+
+  it('separa a vigente, as sugestões pendentes (mais antiga primeiro) e as linhas em ordem', () => {
+    const p = montarPlano(bruto(versoes))
+    expect(p.vigente?.id).toBe('v2')
+    expect(p.sugestoes.map(s => s.id)).toEqual(['s1', 's2'])
+    expect(p.linhas.map(l => l.rotulo)).toEqual(['A', 'B'])
+  })
+
+  it('uma proposta ainda não aceita não tem vigente nem linhas', () => {
+    const p = montarPlano(bruto([versao({ id: 's', estado: 'sugerida' })]))
+    expect(p.vigente).toBeNull()
+    expect(p.linhas).toEqual([])
+    expect(p.sugestoes).toHaveLength(1)
+  })
+
+  it('o histórico lista as que valeram da mais nova para trás, depois as sugestões', () => {
+    expect(historicoDoPlano({ versoes }).map(v => v.id)).toEqual(['v2', 'v1', 's2', 's1', 's-recusada'])
+  })
+
+  it('rotula pelo número, ou pelo estado da sugestão', () => {
+    expect(rotuloDaVersao({ numero: 3, estado: 'vigente' })).toBe('v3')
+    expect(rotuloDaVersao({ numero: null, estado: 'sugerida' })).toBe('Sugestão')
+    expect(rotuloDaVersao({ numero: null, estado: 'recusada' })).toBe('Recusada')
+  })
+
+  it('sugestão escrita em cima de outra vigente fica desatualizada', () => {
+    expect(sugestaoDesatualizada({ base_versao_id: 'v2' }, { id: 'v2' })).toBe(false)
+    expect(sugestaoDesatualizada({ base_versao_id: 'v1' }, { id: 'v2' })).toBe(true)
+    // Proposta de plano novo: não há vigente para estar desatualizada.
+    expect(sugestaoDesatualizada({ base_versao_id: null }, null)).toBe(false)
+  })
+})
+
+describe('compararVersoes', () => {
+  const atual: LinhaDoPlano[] = [
+    { tipo: 'entra', rotulo: 'Salário', valor: 6000, categoria: null },
+    { tipo: 'sai', rotulo: 'Mercado', valor: 1200, categoria: 'Mercado' },
+    { tipo: 'sai', rotulo: 'Lazer', valor: 400, categoria: 'Lazer' },
+    { tipo: 'guardar', rotulo: 'Reserva', valor: 500, categoria: null },
+  ]
+  const sugerida: LinhaDoPlano[] = [
+    { tipo: 'entra', rotulo: 'salário ', valor: 6000, categoria: null },
+    { tipo: 'sai', rotulo: 'Mercado', valor: 900, categoria: 'Mercado' },
+    { tipo: 'sai', rotulo: 'Lazer', valor: 400, categoria: 'Diversão' },
+    { tipo: 'guardar', rotulo: 'Viagem', valor: 700, categoria: null },
+  ]
+
+  it('marca cada linha: igual, alterada (valor ou categoria), nova e removida no fim', () => {
+    const r = compararVersoes(atual, sugerida)
+    expect(r.linhas.map(l => `${l.rotulo}:${l.mudanca}`)).toEqual([
+      'salário :igual', 'Mercado:alterada', 'Lazer:alterada', 'Viagem:nova', 'Reserva:removida',
+    ])
+    expect(r.linhas[1]).toMatchObject({ antes: 1200, depois: 900 })
+    expect(r.linhas[2]).toMatchObject({ categoriaAntes: 'Lazer', categoria: 'Diversão' })
+    expect(r.linhas[4]).toMatchObject({ antes: 500, depois: null })
+    expect(r.mudancas).toBe(4)
+  })
+
+  it('compara os totais das duas versões', () => {
+    const r = compararVersoes(atual, sugerida)
+    expect(r.totaisAntes).toEqual({ entra: 6000, sai: 1600, guardar: 500, sobra: 3900 })
+    expect(r.totaisDepois).toEqual({ entra: 6000, sai: 1300, guardar: 700, sobra: 4000 })
+  })
+
+  it('a mesma linha em outro tipo é outra linha', () => {
+    const r = compararVersoes([{ tipo: 'sai', rotulo: 'Reserva', valor: 1, categoria: null }], [{ tipo: 'guardar', rotulo: 'Reserva', valor: 1, categoria: null }])
+    expect(r.linhas.map(l => l.mudanca)).toEqual(['nova', 'removida'])
+  })
+
+  it('proposta de plano novo: tudo é novo e não há totais de antes', () => {
+    const r = compararVersoes(null, sugerida)
+    expect(r.linhas.every(l => l.mudanca === 'nova')).toBe(true)
+    expect(r.totaisAntes).toBeNull()
+  })
+
+  it('linhas com o mesmo nome casam uma a uma, na ordem', () => {
+    const duas: LinhaDoPlano[] = [
+      { tipo: 'sai', rotulo: 'Mercado', valor: 100, categoria: null },
+      { tipo: 'sai', rotulo: 'Mercado', valor: 50, categoria: null },
+    ]
+    expect(compararVersoes(duas, duas.map(l => ({ ...l }))).mudancas).toBe(0)
+
+    const r = compararVersoes(duas, [{ tipo: 'sai', rotulo: 'Mercado', valor: 100, categoria: null }])
+    expect(r.linhas.map(l => `${l.mudanca}:${l.antes}`)).toEqual(['igual:100', 'removida:50'])
+  })
+
+  it('sugestão igual à vigente não tem mudanças', () => {
+    expect(compararVersoes(atual, atual.map(l => ({ ...l }))).mudancas).toBe(0)
   })
 })
 

@@ -1,5 +1,6 @@
 -- ============================================================================
--- Verificação das finanças compartilhadas e dos planejamentos, com três pessoas.
+-- Verificação das finanças compartilhadas (concessões e portão), com três pessoas.
+-- Os planejamentos têm o roteiro próprio: planejamentos_versionados_rls.sql.
 --
 -- Não é migration e não roda sozinho: é o roteiro de "dois usuários no Studio"
 -- que o README pede para toda policy nova, escrito para rodar de uma vez contra o
@@ -72,13 +73,6 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok — B não concede em nome de A';
 end $$;
 
-do $$ begin
-  insert into public.planejamento (user_id, criado_por, nome)
-  values ('aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'Plano intruso');
-  raise exception 'FALHOU: B criou plano para A sem permissão';
-exception when insufficient_privilege then raise notice 'ok — sem "planejar", B não cria plano para A';
-end $$;
-
 -- ---------- A concede ----------
 reset role;
 set local role authenticated;
@@ -109,11 +103,6 @@ insert into public.financas_compartilhamento (user_id, space_id, escopo) values
   ('aaaaaaaa-0000-0000-0000-000000000001', '5aaaaaaa-0000-0000-0000-00000000000a', 'planejar');
 
 select pg_temp.checar((select count(*) from public.financas_extrato_de('aaaaaaaa-0000-0000-0000-000000000001', current_date - 30, current_date)) = 0, 'A não passa pelo portão para os próprios dados');
-insert into public.planejamento (id, user_id, criado_por, nome, ativo)
-values ('d0000000-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'Plano da Ana', true);
-insert into public.planejamento_linha (planejamento_id, tipo, rotulo, valor, categoria)
-values ('d0000000-0000-0000-0000-000000000001', 'entra', 'Salário', 5000, null),
-       ('d0000000-0000-0000-0000-000000000001', 'sai', 'Mercado', 1200, 'Mercado');
 
 -- ---------- B, com concessão ----------
 reset role;
@@ -126,62 +115,12 @@ select pg_temp.checar((select saldo from public.financas_contas_de('aaaaaaaa-000
 select pg_temp.checar((select count(*) from public.financas_faturas_de('aaaaaaaa-0000-0000-0000-000000000001')) = 0 and not public.pode_ver_financas_de('aaaaaaaa-0000-0000-0000-000000000001', 'cartoes'), 'cartões não concedidos continuam fechados');
 select pg_temp.checar((select count(*) from public.financas_gastos_do_mes_de('aaaaaaaa-0000-0000-0000-000000000001', date_trunc('month', current_date)::date)) = 1, 'B lê os gastos do Pessoal de A');
 select pg_temp.checar((select count(*) from public.compra) = 0, 'a tabela de compras do Pessoal de A continua fechada para B');
-select pg_temp.checar((select count(*) from public.planejamento) = 1 and (select count(*) from public.planejamento_linha) = 2, 'B lê o plano de A e as linhas');
-
-update public.planejamento set nome = 'mexido' where id = 'd0000000-0000-0000-0000-000000000001';
-select pg_temp.checar((select nome from public.planejamento where id = 'd0000000-0000-0000-0000-000000000001') = 'Plano da Ana', 'B não renomeia o plano de A');
-delete from public.planejamento_linha where planejamento_id = 'd0000000-0000-0000-0000-000000000001';
-select pg_temp.checar((select count(*) from public.planejamento_linha) = 2, 'B não apaga linhas do plano de A');
-
-select public.duplicar_planejamento('d0000000-0000-0000-0000-000000000001', 'Plano da Bia para a Ana') as copia \gset
-select pg_temp.checar((select criado_por from public.planejamento where id = :'copia') = 'bbbbbbbb-0000-0000-0000-000000000002' and (select user_id from public.planejamento where id = :'copia') = 'aaaaaaaa-0000-0000-0000-000000000001', 'a cópia é de A, escrita por B');
-select pg_temp.checar((select count(*) from public.planejamento_linha where planejamento_id = :'copia') = 2, 'a cópia leva as linhas');
-update public.planejamento_linha set valor = 900 where planejamento_id = :'copia' and rotulo = 'Mercado';
-select pg_temp.checar((select valor from public.planejamento_linha where planejamento_id = :'copia' and rotulo = 'Mercado') = 900, 'B edita a própria cópia');
-
-select public.salvar_planejamento('aaaaaaaa-0000-0000-0000-000000000001', 'Plano da Bia para a Ana', '[{"tipo":"entra","rotulo":"Salário","valor":5000},{"tipo":"sai","rotulo":"Mercado","valor":900,"categoria":"Mercado"},{"tipo":"guardar","rotulo":"Reserva","valor":300,"categoria":" "}]', :'copia');
-select pg_temp.checar((select string_agg(rotulo || ':' || ordem || ':' || coalesce(categoria, '-'), ',' order by ordem) from public.planejamento_linha where planejamento_id = :'copia') = 'Salário:0:-,Mercado:1:Mercado,Reserva:2:-', 'B salva a cópia com as linhas em ordem (categoria em branco vira nula)');
-do $$ begin
-  perform public.salvar_planejamento('aaaaaaaa-0000-0000-0000-000000000001', 'tomado', '[]', 'd0000000-0000-0000-0000-000000000001');
-  raise exception 'FALHOU: B salvou o plano de A';
-exception when others then
-  if sqlerrm like 'FALHOU%' then raise; end if;
-  raise notice 'ok — B não salva o plano de A (%)', sqlerrm;
-end $$;
-select pg_temp.checar((select count(*) from public.planejamento_linha where planejamento_id = 'd0000000-0000-0000-0000-000000000001') = 2, 'o plano de A continua com as 2 linhas');
-
-do $$ begin
-  perform public.ativar_planejamento((select id from public.planejamento where nome = 'Plano da Bia para a Ana'));
-  raise exception 'FALHOU: B ativou plano de A';
-exception when others then
-  if sqlerrm like 'FALHOU%' then raise; end if;
-  raise notice 'ok — B não ativa (%)', sqlerrm;
-end $$;
-
-do $$ begin
-  insert into public.planejamento (user_id, criado_por, nome, ativo)
-  values ('aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'Já nasce ativo', true);
-  raise exception 'FALHOU: B criou plano já ativo';
-exception when others then
-  if sqlerrm like 'FALHOU%' then raise; end if;
-  raise notice 'ok — B não cria plano ativo (%)', sqlerrm;
-end $$;
-
 -- ---------- C ----------
 reset role;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-000000000003","role":"authenticated"}', true);
 select pg_temp.checar((select count(*) from public.financas_extrato_de('aaaaaaaa-0000-0000-0000-000000000001', current_date - 30, current_date)) = 0, 'C (casal com B, não com A) não lê nada de A');
-select pg_temp.checar((select count(*) from public.planejamento) = 0, 'C não vê os planos de A');
 select pg_temp.checar((select count(*) from public.financas_compartilhamento) = 0, 'C não vê as concessões de A');
-
--- ---------- A troca o ativo e vê o aviso ----------
-reset role;
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
-select public.ativar_planejamento(:'copia');
-select pg_temp.checar((select count(*) from public.planejamento where ativo) = 1 and (select ativo from public.planejamento where id = :'copia'), 'A ativa a cópia e o antigo desliga');
-select pg_temp.checar((select count(*) from public.notificacao where tipo = 'planejamento_sugerido') = 1, 'A recebeu o aviso do plano sugerido');
 
 -- ---------- B vê o aviso e o registro ----------
 reset role;
@@ -203,25 +142,11 @@ select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-0000000
 select pg_temp.checar(public.pode_ver_financas_de('aaaaaaaa-0000-0000-0000-000000000001', 'salario'), 'salário aberto pela tabela antiga responde pelo portão');
 select pg_temp.checar((select count(*) from public.financas_compartilhamento_evento where escopo = 'salario' and acao = 'concedeu') = 1, 'abrir o salário entra no registro');
 
--- ---------- A revoga "planejar" ----------
-reset role;
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-0000-0000-000000000001","role":"authenticated"}', true);
-delete from public.financas_compartilhamento where escopo = 'planejar';
-
-reset role;
-set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-000000000002","role":"authenticated"}', true);
-select pg_temp.checar((select count(*) from public.planejamento) = 0, 'revogado "planejar", B não vê mais planos de A');
-update public.planejamento_linha set valor = 1 where planejamento_id = :'copia';
-reset role;
-select pg_temp.checar((select count(*) from public.planejamento_linha where planejamento_id = :'copia' and valor = 1) = 0, 'revogado, B não edita mais a cópia que escreveu');
-select pg_temp.checar((select count(*) from public.planejamento where id = :'copia') = 1, 'a cópia continua de A');
-
 -- ---------- B sai do casal ----------
+reset role;
 delete from public.membership where space_id = '5aaaaaaa-0000-0000-0000-00000000000a' and user_id = 'bbbbbbbb-0000-0000-0000-000000000002';
 select pg_temp.checar((select count(*) from public.financas_compartilhamento where space_id = '5aaaaaaa-0000-0000-0000-00000000000a') = 0, 'saiu alguém: as concessões do espaço caem');
-select pg_temp.checar((select count(*) from public.financas_compartilhamento_evento where acao = 'revogou') = 4, 'o registro tem as 4 revogações (1 de A + 3 da saída)');
+select pg_temp.checar((select count(*) from public.financas_compartilhamento_evento where acao = 'revogou') = 4, 'o registro tem as 4 revogações, todas pela saída');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-0000-0000-000000000002","role":"authenticated"}', true);
 select pg_temp.checar((select count(*) from public.financas_contas_de('aaaaaaaa-0000-0000-0000-000000000001')) = 0, 'fora do espaço, B não lê mais as contas de A');
@@ -237,11 +162,6 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"cccccccc-0000-0000-0000-000000000003","role":"authenticated"}', true);
 select pg_temp.checar(not public.pode_ver_financas_de('aaaaaaaa-0000-0000-0000-000000000001', 'salario'), 'C, recém-chegado, não vê o salário de A');
 select pg_temp.checar((select count(*) from public.financas_compartilhamento_evento where created_at < now() + interval '1 second' and escopo <> 'salario') = 0, 'C não lê o registro de antes de entrar');
-
--- ---------- Apagar a conta de quem escreveu um plano para o outro ----------
-reset role;
-delete from auth.users where id = 'bbbbbbbb-0000-0000-0000-000000000002';
-select pg_temp.checar((select criado_por from public.planejamento where id = :'copia') is null, 'apagar a conta do autor passa e o plano fica com A, sem autor');
 
 -- ---------- Excluir o espaço ----------
 reset role;

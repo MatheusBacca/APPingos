@@ -23,7 +23,7 @@
  * Chico Moedas. No espaço pessoal de quem não está em casal, a tela continua
  * inteira: é só o "meu mês".
  */
-import { ChevronLeftIcon, ChevronRightIcon, PencilIcon } from '@lucide/vue'
+import { ChevronLeftIcon, ChevronRightIcon, MessageSquareIcon, PencilIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -43,7 +43,7 @@ import { useMeusCompartilhamentos } from '~/composables/useRenda'
 import { useConcessoesDoEspaco, useGastosDoMesDe, useOutrosMembros, useSalarioDe } from '~/composables/useFinancasCompartilhadas'
 import { usePlanejamentosDe } from '~/composables/usePlanejamentos'
 import { useUsuarioId } from '~/composables/useUsuarioId'
-import { rotuloDoEscopo, type EscopoFinancas, type RealizadoDoMes } from '~/lib/financas-compartilhadas'
+import { rotuloDoEscopo, type EscopoFinancas, type Plano, type RealizadoDoMes, type VersaoDoPlano } from '~/lib/financas-compartilhadas'
 import { somaDosAportes } from '~/types/meta'
 import { useSpaceStore } from '~/stores/space'
 
@@ -121,6 +121,22 @@ const naoAbertosDoOutro = computed(() =>
 )
 
 const nomes = computed(() => Object.fromEntries((membros.value ?? []).map(m => [m.user_id, m.exibicao])))
+
+/*
+ * As sugestões do outro membro esperando por mim, em todos os meus planos — no
+ * alto da tela, para não ficarem perdidas na lista lá embaixo.
+ */
+const sugestoesParaMim = computed(() =>
+  (meusPlanos.value ?? []).flatMap(p => p.sugestoes.map(s => ({ plano: p, sugestao: s }))),
+)
+const revisando = ref(false)
+const emRevisao = ref<{ plano: Plano, sugestao: VersaoDoPlano } | null>(null)
+// O plano sempre na versão mais recente da lista: o diálogo fecha se a sugestão mudar.
+const planoEmRevisao = computed(() => meusPlanos.value?.find(p => p.id === emRevisao.value?.plano.id) ?? null)
+function revisar(item: { plano: Plano, sugestao: VersaoDoPlano }) {
+  emRevisao.value = item
+  revisando.value = true
+}
 
 /** Sugestões de categoria: as do mês e as que os planos já usam. */
 const categorias = computed(() => {
@@ -202,6 +218,22 @@ const situacao = computed(() => {
 <template>
   <div class="space-y-6">
     <OrcamentosCabecalho titulo="Planejamento" subtitulo="Como vai ser o mês: o que entra, o que já saiu e o que sobra." />
+
+    <section v-if="sugestoesParaMim.length" class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+      <h2 class="flex items-center gap-2 text-sm font-medium">
+        <MessageSquareIcon class="size-4 text-amber-600 dark:text-amber-400" />
+        {{ sugestoesParaMim.length === 1 ? 'Uma sugestão espera você' : `${sugestoesParaMim.length} sugestões esperam você` }}
+      </h2>
+      <ul class="space-y-1.5">
+        <li v-for="item in sugestoesParaMim" :key="item.sugestao.id" class="flex flex-wrap items-center gap-2 text-sm">
+          <span class="min-w-0 flex-1">
+            <strong>{{ nomes[item.sugestao.autor_id ?? ''] ?? 'O outro membro' }}</strong>
+            {{ item.plano.vigente ? `sugeriu uma nova versão de "${item.plano.nome}"` : `propôs o planejamento "${item.sugestao.nome}"` }}
+          </span>
+          <Button size="sm" @click="revisar(item)">Revisar</Button>
+        </li>
+      </ul>
+    </section>
 
     <section class="flex flex-wrap items-center gap-3 rounded-lg border bg-card p-3">
       <div class="flex items-center gap-1">
@@ -366,6 +398,8 @@ const situacao = computed(() => {
       Aqui o aporte numa meta conta como dinheiro que saiu do mês — mas não é compra: não entra no
       gasto do espaço, no gráfico de categorias nem no acerto de Chico Moedas.
     </p>
+
+    <RevisarSugestaoDialogo v-model:aberto="revisando" :plano="planoEmRevisao" :sugestao="emRevisao?.sugestao ?? null" :nomes="nomes" />
 
     <Dialog v-model:open="editandoSalario">
       <DialogContent class="sm:max-w-lg">

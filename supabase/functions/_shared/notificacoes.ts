@@ -47,6 +47,7 @@ export type TipoNotificacao =
   | 'open_finance_novidades'
   | 'financas_compartilhadas'
   | 'planejamento_sugerido'
+  | 'planejamento_sugestao_decidida'
 
 export interface Notificacao {
   id: string
@@ -462,13 +463,32 @@ export function textoDaNotificacao(n: Notificacao): TextoNotificacao {
     }
 
     /*
-      Quem tem "Planejar por mim" criou ou duplicou um plano para o dono. Só o
-      dono ativa — por isso o aviso: um plano que ninguém vê não é ativado.
+      Quem tem "Planejar por mim" escreveu uma versão de sugestão — num plano do
+      dono (`novo` falso) ou num plano novo, a proposta. Nada muda até o dono
+      aceitar: por isso o aviso.
     */
     case 'planejamento_sugerido':
       return {
-        titulo: `${quem} montou um planejamento para você`,
-        corpo: texto(d, 'nome', 'Veja em Planejamento'),
+        titulo: d.novo === true
+          ? `${quem} propôs um planejamento para você`
+          : `${quem} sugeriu uma nova versão do seu planejamento`,
+        corpo: `${texto(d, 'nome', 'Planejamento')} — revise para aceitar ou recusar`,
+        rota: n.rota ?? '/orcamentos/planejamento',
+        icone: 'NotebookPenIcon',
+      }
+
+    /*
+      O dono decidiu a sugestão de quem recebe o aviso: aceita, ela virou a versão
+      vigente; recusada, a versão de antes permaneceu.
+    */
+    case 'planejamento_sugestao_decidida':
+      return {
+        titulo: d.aceita === true
+          ? `${quem} aceitou a sua sugestão`
+          : `${quem} recusou a sua sugestão`,
+        corpo: d.aceita === true
+          ? `${texto(d, 'nome', 'O planejamento')} agora segue a sua versão`
+          : `${texto(d, 'nome', 'O planejamento')} continua na versão de antes`,
         rota: n.rota ?? '/orcamentos/planejamento',
         icone: 'NotebookPenIcon',
       }
@@ -626,7 +646,7 @@ export type CategoriaNotificacao =
   | 'app'
 
 /**
- * Vinte e três tipos em onze interruptores.
+ * Vinte e quatro tipos em onze interruptores.
  *
  * A tabela do banco é por TIPO, e a tela é por CATEGORIA: uma caixa com
  * dezoito chaves é uma caixa que ninguém configura. O agrupamento vive aqui, e
@@ -651,7 +671,7 @@ export const TIPOS_DA_CATEGORIA: Record<CategoriaNotificacao, TipoNotificacao[]>
   pins: ['pins_ganhos'],
   metas: ['meta_cumprida', 'meta_comemorada'],
   open_finance: ['open_finance_novidades'],
-  financas: ['financas_compartilhadas', 'planejamento_sugerido'],
+  financas: ['financas_compartilhadas', 'planejamento_sugerido', 'planejamento_sugestao_decidida'],
   app: ['app_atualizado'],
 }
 
@@ -681,7 +701,7 @@ export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
   pins: 'Quando a outra pessoa conquista Pins, e por quê.',
   metas: 'Quando uma meta compartilhada com você é cumprida, e quando comemoram a sua.',
   open_finance: 'Quando a sincronização com o seu banco traz lançamentos novos.',
-  financas: 'Quando o outro abre ou fecha as finanças dele para você, e quando monta um planejamento para você.',
+  financas: 'Quando o outro abre ou fecha as finanças dele para você, sugere uma versão do seu planejamento ou decide a sua sugestão.',
   app: 'Quando uma versão nova entra no ar, com o que ela trouxe.',
 }
 

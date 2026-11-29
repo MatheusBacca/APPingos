@@ -56,6 +56,37 @@ export interface LinhaDoPlano {
   ordem?: number
 }
 
+// ---- Versões ----------------------------------------------------------------------
+
+const centavos = (v: number) => Math.round(v * 100) / 100
+
+/**
+ * Cada planejamento é versionado (supabase/migrations/20261128210000_planejamentos_versionados.sql):
+ *
+ *   vigente   — a que vale; no máximo uma por plano.
+ *   anterior  — já valeu; fica no histórico e pode ser restaurada (vira a seguinte).
+ *   sugerida  — escrita pelo outro membro, esperando o dono aceitar ou recusar.
+ *   recusada  — o dono disse não; a vigente permaneceu.
+ */
+export type EstadoDaVersao = 'vigente' | 'anterior' | 'sugerida' | 'recusada'
+
+export interface VersaoDoPlano {
+  id: string
+  /** v1, v2... — só nas que valeram (vigente e anteriores). */
+  numero: number | null
+  estado: EstadoDaVersao
+  autor_id: string | null
+  /** A vigente que a sugestão tinha diante de si quando foi escrita. */
+  base_versao_id: string | null
+  nome: string
+  /** O recado de quem sugeriu. */
+  nota: string | null
+  created_at: string
+  decidida_em: string | null
+  decidida_por: string | null
+  linhas: LinhaDoPlano[]
+}
+
 export interface Plano {
   id: string
   user_id: string
@@ -65,10 +96,116 @@ export interface Plano {
   duplicado_de: string | null
   created_at: string
   updated_at: string
+  /** Todas as versões que quem olha pode ver. */
+  versoes: VersaoDoPlano[]
+  /** A versão que vale — `null` numa proposta ainda não aceita. */
+  vigente: VersaoDoPlano | null
+  /** As sugestões esperando o dono, da mais antiga para a mais nova. */
+  sugestoes: VersaoDoPlano[]
+  /** Atalho: as linhas da vigente (vazio numa proposta). */
   linhas: LinhaDoPlano[]
 }
 
-const centavos = (v: number) => Math.round(v * 100) / 100
+/** O que vem do banco, antes de separar vigente, sugestões e histórico. */
+export type PlanoDoBanco = Omit<Plano, 'vigente' | 'sugestoes' | 'linhas'>
+
+export function montarPlano(bruto: PlanoDoBanco): Plano {
+  const versoes = bruto.versoes.map(v => ({ ...v, linhas: [...v.linhas].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)) }))
+  const vigente = versoes.find(v => v.estado === 'vigente') ?? null
+  const sugestoes = versoes
+    .filter(v => v.estado === 'sugerida')
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+  return { ...bruto, versoes, vigente, sugestoes, linhas: vigente?.linhas ?? [] }
+}
+
+/**
+ * O histórico na ordem em que se lê: as versões que valeram da mais nova para a
+ * mais antiga, depois as sugestões (pendentes e recusadas) da mais nova para a
+ * mais antiga.
+ */
+export function historicoDoPlano(plano: Pick<Plano, 'versoes'>): VersaoDoPlano[] {
+  const valeram = plano.versoes.filter(v => v.numero !== null).sort((a, b) => b.numero! - a.numero!)
+  const sugestoes = plano.versoes.filter(v => v.numero === null).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  return [...valeram, ...sugestoes]
+}
+
+/** "v3", ou o estado de uma sugestão sem número. */
+export function rotuloDaVersao(v: Pick<VersaoDoPlano, 'numero' | 'estado'>): string {
+  if (v.numero !== null) return `v${v.numero}`
+  return v.estado === 'recusada' ? 'Recusada' : 'Sugestão'
+}
+
+/**
+ * A sugestão foi escrita em cima de outra vigente (o dono editou depois)?
+ * Aceitar continua possível — a versão é um retrato inteiro —, mas a tela avisa.
+ */
+export function sugestaoDesatualizada(sugestao: Pick<VersaoDoPlano, 'base_versao_id'>, vigente: Pick<VersaoDoPlano, 'id'> | null): boolean {
+  return !!vigente && sugestao.base_versao_id !== vigente.id
+}
+
+export type MudancaNaLinha = 'nova' | 'removida' | 'alterada' | 'igual'
+
+export interface LinhaComparadaEntreVersoes {
+  tipo: TipoDaLinha
+  rotulo: string
+  categoria: string | null
+  antes: number | null
+  depois: number | null
+  /** A categoria de antes, quando mudou. */
+  categoriaAntes?: string | null
+  mudanca: MudancaNaLinha
+}
+
+const chaveDaLinha = (l: Pick<LinhaDoPlano, 'tipo' | 'rotulo'>) => `${l.tipo}|${l.rotulo.trim().toLowerCase()}`
+const mesmaCategoria = (a: string | null, b: string | null) => (a?.trim().toLowerCase() || null) === (b?.trim().toLowerCase() || null)
+
+/**
+ * O que muda de uma versão para outra, linha a linha — é o que o dono lê antes
+ * de aceitar uma sugestão. A linha é a mesma quando tem o mesmo tipo e o mesmo
+ * nome (sem caixa nem espaços); valor ou categoria diferentes é "alterada". As
+ * linhas aparecem na ordem da versão nova, com as removidas no fim.
+ *
+ * `antes` nulo (proposta de plano novo): tudo é "nova".
+ */
+export function compararVersoes(antes: readonly LinhaDoPlano[] | null, depois: readonly LinhaDoPlano[]) {
+  // Uma fila por chave: duas linhas "Mercado" casam com as duas de antes, na ordem.
+  const restantes = new Map<string, LinhaDoPlano[]>()
+  for (const l of antes ?? []) {
+    const fila = restantes.get(chaveDaLinha(l)) ?? []
+    fila.push(l)
+    restantes.set(chaveDaLinha(l), fila)
+  }
+
+  const linhas: LinhaComparadaEntreVersoes[] = depois.map((l) => {
+    const anterior = restantes.get(chaveDaLinha(l))?.shift()
+    if (!anterior) return { tipo: l.tipo, rotulo: l.rotulo, categoria: l.categoria, antes: null, depois: l.valor, mudanca: 'nova' }
+
+    const igual = centavos(anterior.valor) === centavos(l.valor) && mesmaCategoria(anterior.categoria, l.categoria)
+    return {
+      tipo: l.tipo,
+      rotulo: l.rotulo,
+      categoria: l.categoria,
+      antes: anterior.valor,
+      depois: l.valor,
+      ...(mesmaCategoria(anterior.categoria, l.categoria) ? {} : { categoriaAntes: anterior.categoria }),
+      mudanca: igual ? 'igual' : 'alterada',
+    }
+  })
+
+  for (const l of [...restantes.values()].flat()) {
+    linhas.push({ tipo: l.tipo, rotulo: l.rotulo, categoria: l.categoria, antes: l.valor, depois: null, mudanca: 'removida' })
+  }
+
+  const totaisAntes = antes ? totaisDoPlano(antes) : null
+  const totaisDepois = totaisDoPlano(depois)
+  return {
+    linhas,
+    totaisAntes,
+    totaisDepois,
+    /** Quantas linhas mudam de verdade — zero quer dizer que a sugestão é igual à vigente. */
+    mudancas: linhas.filter(l => l.mudanca !== 'igual').length,
+  }
+}
 
 /** O problema de uma linha, em português, ou `null` se ela pode ser gravada. Espelha os CHECKs. */
 export function problemaNaLinha(l: Pick<LinhaDoPlano, 'rotulo' | 'valor'>): string | null {

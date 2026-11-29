@@ -1,5 +1,5 @@
 -- ============================================================================
--- APPingos — Finanças compartilhadas com o outro membro, e planejamentos.
+-- APPingos — Finanças compartilhadas com o outro membro.
 --
 -- Pedido (28/11/2026): uma pessoa do casal abre os PRÓPRIOS dados financeiros
 -- para a outra, para que ela possa montar planejamentos por ela. Decisões:
@@ -7,10 +7,10 @@
 --   - Por categoria, cada uma ligada e desligada sozinha: salário (que já existia,
 --     `renda_compartilhamento`), contas e saldos, extrato do Open Finance
 --     (entradas e saídas), cartões e faturas, investimentos e empréstimos, gastos
---     do Pessoal, e "planejar" (ver e criar planejamentos para o dono).
---   - Só leitura nos dados bancários. Escrita, só em `planejamento`: quem recebeu
---     "planejar" cria planos novos e duplica os do dono, e edita/apaga só os que
---     ele mesmo criou. Só o DONO marca um plano como ativo.
+--     do Pessoal, e "planejar" (ver os planejamentos do dono e sugerir versões).
+--   - Só leitura nos dados bancários. Os planejamentos, com as versões e as
+--     sugestões do outro membro, estão na migration seguinte
+--     (20261128210000_planejamentos_versionados.sql).
 --   - Consentimento explícito, revogável, por espaço; cada concessão e revogação
 --     fica registrada (`financas_compartilhamento_evento`) e avisa o outro.
 --
@@ -416,307 +416,7 @@ create policy renda_historico_compartilhada on public.renda_historico
   using (public.renda_visivel(user_id));
 
 -- ----------------------------------------------------------------------------
--- 6. Planejamentos
--- ----------------------------------------------------------------------------
-
-/*
-  Um planejamento é o orçamento do mês que a pessoa quer seguir: nome e linhas
-  (entra / sai / guardar, com valor mensal e categoria opcional). Cada pessoa tem
-  quantos quiser e no máximo UM ativo — o que o Planejamento compara com o mês
-  real.
-
-  `user_id` é de quem é o plano; `criado_por`, quem escreveu. São diferentes
-  quando o outro membro, com "planejar", cria ou duplica um plano para o dono.
-  `criado_por` vira nulo se o autor apagar a conta — o plano continua do dono.
-*/
-create table public.planejamento (
-  id            uuid primary key default gen_random_uuid(),
-  user_id       uuid not null references auth.users (id) on delete cascade,
-  criado_por    uuid references auth.users (id) on delete set null,
-  nome          text not null check (trim(nome) <> '' and char_length(nome) <= 80),
-  ativo         boolean not null default false,
-  duplicado_de  uuid references public.planejamento (id) on delete set null,
-  created_at    timestamptz not null default now(),
-  updated_at    timestamptz not null default now()
-);
-
-create index planejamento_user_idx on public.planejamento (user_id);
-create unique index planejamento_um_ativo_idx on public.planejamento (user_id) where ativo;
-
-/*
-  A categoria é TEXTO, e não FK: categoria mora por espaço, e o plano é da
-  pessoa. O realizado casa pelo nome (sem caixa nem espaços), o mesmo
-  `nome_norm` de `categoria`.
-*/
-create table public.planejamento_linha (
-  id               uuid primary key default gen_random_uuid(),
-  planejamento_id  uuid not null references public.planejamento (id) on delete cascade,
-  tipo             text not null check (tipo in ('entra', 'sai', 'guardar')),
-  rotulo           text not null check (trim(rotulo) <> '' and char_length(rotulo) <= 80),
-  valor            numeric(12,2) not null check (valor > 0),
-  categoria        text check (categoria is null or trim(categoria) <> ''),
-  ordem            int not null default 0,
-  created_at       timestamptz not null default now()
-);
-
-create index planejamento_linha_plano_idx on public.planejamento_linha (planejamento_id, ordem);
-
-/*
-  O que a policy não deve ser a única a garantir:
-    - dono e autor não mudam depois de criado;
-    - só o dono ativa ou desativa (vale sem JWT? sem JWT não há "quem", então o
-      caminho de manutenção passa);
-    - duplicar só de um plano do mesmo dono.
-*/
-create function public.validar_planejamento()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if tg_op = 'UPDATE' then
-    -- O autor indo para nulo é o `on delete set null` de quem apagou a conta: deixa passar.
-    if new.user_id is distinct from old.user_id
-       or (new.criado_por is distinct from old.criado_por and new.criado_por is not null) then
-      raise exception 'o dono e o autor de um planejamento não mudam';
-    end if;
-    new.updated_at := now();
-  end if;
-
-  if auth.uid() is not null
-     and auth.uid() is distinct from new.user_id
-     and ((tg_op = 'INSERT' and new.ativo) or (tg_op = 'UPDATE' and new.ativo is distinct from old.ativo)) then
-    raise exception 'só o dono escolhe qual planejamento é o ativo';
-  end if;
-
-  if new.duplicado_de is not null
-     and (tg_op = 'INSERT' or new.duplicado_de is distinct from old.duplicado_de)
-     and not exists (
-       select 1 from public.planejamento d
-       where d.id = new.duplicado_de and d.user_id = new.user_id
-     ) then
-    raise exception 'só dá para duplicar um planejamento da mesma pessoa';
-  end if;
-
-  return new;
-end;
-$$;
-
-create trigger planejamento_validar
-  before insert or update on public.planejamento
-  for each row execute function public.validar_planejamento();
-
-/*
-  Quem planeja para o outro avisa: um plano novo na lista dele, criado por mim,
-  é o tipo de coisa que precisa ser vista para ser ativada.
-*/
-create function public.avisar_planejamento_sugerido()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.criado_por is null or new.criado_por = new.user_id then
-    return null;
-  end if;
-
-  if exists (
-    select 1 from public.notificacao_preferencia p
-    where p.user_id = new.user_id and p.tipo = 'planejamento_sugerido' and not p.ativo
-  ) then
-    return null;
-  end if;
-
-  insert into public.notificacao (user_id, space_id, tipo, dados, ator_id, entidade, entidade_id, rota)
-  values (
-    new.user_id,
-    null,
-    'planejamento_sugerido',
-    jsonb_build_object('nome', new.nome, 'ator_nome', public.nome_para_notificacao(new.criado_por)),
-    new.criado_por,
-    'planejamento',
-    new.id,
-    '/orcamentos/planejamento'
-  );
-
-  return null;
-end;
-$$;
-
-create trigger planejamento_avisar
-  after insert on public.planejamento
-  for each row execute function public.avisar_planejamento_sugerido();
-
-/*
-  "Posso escrever neste plano?" — o dono sempre; o autor, enquanto continuar com
-  "planejar". Revogar a permissão deixa os planos que ele escreveu com o dono, e
-  tira do autor até a leitura.
-*/
-create function public.pode_editar_planejamento(p_planejamento uuid)
-returns boolean
-language sql
-security definer
-stable
-set search_path = ''
-as $$
-  select exists (
-    select 1 from public.planejamento p
-    where p.id = p_planejamento
-      and (
-        p.user_id = auth.uid()
-        or (p.criado_por = auth.uid() and public.pode_ver_financas_de(p.user_id, 'planejar'))
-      )
-  );
-$$;
-
-alter table public.planejamento       enable row level security;
-alter table public.planejamento_linha enable row level security;
-
-create policy planejamento_select on public.planejamento
-  for select to authenticated
-  using (user_id = auth.uid() or public.pode_ver_financas_de(user_id, 'planejar'));
-
-create policy planejamento_insert on public.planejamento
-  for insert to authenticated
-  with check (
-    criado_por = auth.uid()
-    and (user_id = auth.uid() or public.pode_ver_financas_de(user_id, 'planejar'))
-  );
-
-create policy planejamento_update on public.planejamento
-  for update to authenticated
-  using (user_id = auth.uid() or (criado_por = auth.uid() and public.pode_ver_financas_de(user_id, 'planejar')))
-  with check (user_id = auth.uid() or (criado_por = auth.uid() and public.pode_ver_financas_de(user_id, 'planejar')));
-
-create policy planejamento_delete on public.planejamento
-  for delete to authenticated
-  using (user_id = auth.uid() or (criado_por = auth.uid() and public.pode_ver_financas_de(user_id, 'planejar')));
-
--- As linhas acompanham o plano: lê quem lê o plano, escreve quem escreve nele.
-create policy planejamento_linha_select on public.planejamento_linha
-  for select to authenticated
-  using (exists (select 1 from public.planejamento p where p.id = planejamento_id));
-
-create policy planejamento_linha_insert on public.planejamento_linha
-  for insert to authenticated
-  with check (public.pode_editar_planejamento(planejamento_id));
-
-create policy planejamento_linha_update on public.planejamento_linha
-  for update to authenticated
-  using (public.pode_editar_planejamento(planejamento_id))
-  with check (public.pode_editar_planejamento(planejamento_id));
-
-create policy planejamento_linha_delete on public.planejamento_linha
-  for delete to authenticated
-  using (public.pode_editar_planejamento(planejamento_id));
-
-/*
-  Trocar o ativo é desligar um e ligar outro numa transação só — o índice único
-  não deixa os dois ligados nem por um instante. Roda como quem chama (a policy
-  de update e o gatilho já dizem que só o dono pode), e `p_ativo = false` só
-  desliga.
-*/
-create function public.ativar_planejamento(p_planejamento uuid, p_ativo boolean default true)
-returns void
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  v_dono uuid;
-begin
-  select p.user_id into v_dono from public.planejamento p where p.id = p_planejamento;
-
-  if v_dono is null or v_dono is distinct from auth.uid() then
-    raise exception 'só o dono escolhe qual planejamento é o ativo';
-  end if;
-
-  if p_ativo then
-    update public.planejamento set ativo = false
-    where user_id = v_dono and ativo and id <> p_planejamento;
-  end if;
-
-  update public.planejamento set ativo = p_ativo where id = p_planejamento;
-end;
-$$;
-
-/*
-  Duplicar: o plano e as linhas, para o MESMO dono, escrito por quem chama, e
-  nunca ativo. Roda como quem chama: as policies de insert decidem se pode.
-*/
-create function public.duplicar_planejamento(p_planejamento uuid, p_nome text)
-returns uuid
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  v_origem public.planejamento%rowtype;
-  v_novo   uuid;
-begin
-  select * into v_origem from public.planejamento p where p.id = p_planejamento;
-  if v_origem.id is null then
-    raise exception 'planejamento não encontrado';
-  end if;
-
-  insert into public.planejamento (user_id, criado_por, nome, ativo, duplicado_de)
-  values (v_origem.user_id, auth.uid(), p_nome, false, v_origem.id)
-  returning id into v_novo;
-
-  insert into public.planejamento_linha (planejamento_id, tipo, rotulo, valor, categoria, ordem)
-  select v_novo, l.tipo, l.rotulo, l.valor, l.categoria, l.ordem
-  from public.planejamento_linha l
-  where l.planejamento_id = p_planejamento;
-
-  return v_novo;
-end;
-$$;
-
-/*
-  Criar ou salvar um plano com as linhas, numa transação: apagar as linhas e
-  inserir as novas em duas idas do app deixaria o plano vazio se a segunda
-  falhasse. Roda como quem chama — as policies decidem; um update que a RLS
-  esconde não acha a linha, e isso vira erro em vez de "salvo" sem ter salvo.
-
-  `p_linhas` é uma lista de {tipo, rotulo, valor, categoria}; a ordem da lista é
-  a `ordem` das linhas.
-*/
-create function public.salvar_planejamento(p_dono uuid, p_nome text, p_linhas jsonb, p_planejamento uuid default null)
-returns uuid
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  v_id uuid := p_planejamento;
-begin
-  if v_id is null then
-    insert into public.planejamento (user_id, criado_por, nome)
-    values (p_dono, auth.uid(), trim(p_nome))
-    returning id into v_id;
-  else
-    update public.planejamento set nome = trim(p_nome) where id = v_id;
-    if not found then
-      raise exception 'este planejamento não pode ser editado por você';
-    end if;
-  end if;
-
-  delete from public.planejamento_linha where planejamento_id = v_id;
-
-  insert into public.planejamento_linha (planejamento_id, tipo, rotulo, valor, categoria, ordem)
-  select v_id, x.tipo, trim(x.rotulo), x.valor, nullif(trim(x.categoria), ''), (n - 1)::int
-  from rows from (
-    jsonb_to_recordset(coalesce(p_linhas, '[]'::jsonb)) as (tipo text, rotulo text, valor numeric, categoria text)
-  ) with ordinality as x(tipo, rotulo, valor, categoria, n);
-
-  return v_id;
-end;
-$$;
-
--- ----------------------------------------------------------------------------
--- 7. RLS das concessões e do registro
+-- 6. RLS das concessões e do registro
 -- ----------------------------------------------------------------------------
 
 alter table public.financas_compartilhamento        enable row level security;
@@ -749,7 +449,7 @@ create policy financas_compartilhamento_evento_select on public.financas_compart
   );
 
 -- ----------------------------------------------------------------------------
--- 8. Quem executa o quê
+-- 7. Quem executa o quê
 -- ----------------------------------------------------------------------------
 
 /*
@@ -760,8 +460,6 @@ create policy financas_compartilhamento_evento_select on public.financas_compart
 revoke execute on function public.validar_financas_compartilhamento()     from public, anon, authenticated;
 revoke execute on function public.registrar_financas_compartilhamento()   from public, anon, authenticated;
 revoke execute on function public.limpar_financas_ao_mudar_membros()      from public, anon, authenticated;
-revoke execute on function public.validar_planejamento()                  from public, anon, authenticated;
-revoke execute on function public.avisar_planejamento_sugerido()          from public, anon, authenticated;
 
 revoke execute on function public.pode_ver_financas_de(uuid, text)                 from public, anon;
 revoke execute on function public.financas_contas_de(uuid)                         from public, anon;
@@ -770,10 +468,6 @@ revoke execute on function public.financas_faturas_de(uuid)                     
 revoke execute on function public.financas_investimentos_de(uuid)                  from public, anon;
 revoke execute on function public.financas_gastos_do_mes_de(uuid, date)            from public, anon;
 revoke execute on function public.financas_aportes_do_mes_de(uuid, date)           from public, anon;
-revoke execute on function public.pode_editar_planejamento(uuid)                   from public, anon;
-revoke execute on function public.ativar_planejamento(uuid, boolean)               from public, anon;
-revoke execute on function public.duplicar_planejamento(uuid, text)                from public, anon;
-revoke execute on function public.salvar_planejamento(uuid, text, jsonb, uuid)     from public, anon;
 
 grant execute on function public.pode_ver_financas_de(uuid, text)                  to authenticated;
 grant execute on function public.financas_contas_de(uuid)                          to authenticated;
@@ -782,7 +476,3 @@ grant execute on function public.financas_faturas_de(uuid)                      
 grant execute on function public.financas_investimentos_de(uuid)                   to authenticated;
 grant execute on function public.financas_gastos_do_mes_de(uuid, date)             to authenticated;
 grant execute on function public.financas_aportes_do_mes_de(uuid, date)            to authenticated;
-grant execute on function public.pode_editar_planejamento(uuid)                    to authenticated;
-grant execute on function public.ativar_planejamento(uuid, boolean)                to authenticated;
-grant execute on function public.duplicar_planejamento(uuid, text)                 to authenticated;
-grant execute on function public.salvar_planejamento(uuid, text, jsonb, uuid)      to authenticated;
