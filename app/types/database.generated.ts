@@ -3280,6 +3280,16 @@ export type Database = {
         Args: { p_desde: string; p_user: string }
         Returns: number
       }
+      avisar_sobre_planejamento: {
+        Args: {
+          p_ator: string
+          p_dados: Json
+          p_para: string
+          p_plano: string
+          p_tipo: string
+        }
+        Returns: undefined
+      }
       avisar_viagens_concluidas: { Args: never; Returns: number }
       avisar_viagens_proximas: { Args: never; Returns: number }
       can_access_entry: { Args: { p_entry: string }; Returns: boolean }
@@ -3496,6 +3506,10 @@ export type Database = {
         }[]
       }
       gerar_codigo_convite: { Args: never; Returns: string }
+      gravar_linhas_da_versao: {
+        Args: { p_linhas: Json; p_versao: string }
+        Returns: undefined
+      }
       ingerir_transacoes: {
         Args: { p_conta: string; p_desde: string; p_linhas: Json }
         Returns: number
@@ -3528,6 +3542,7 @@ export type Database = {
         Args: { p_aporte: string; p_caixinha: string }
         Returns: undefined
       }
+      linhas_da_versao: { Args: { p_versao: string }; Returns: Json }
       marcar_assistiram_comigo: {
         Args: { p_entry: string; p_usuarios: string[] }
         Returns: number
@@ -3617,6 +3632,7 @@ export type Database = {
       pode_ver_memoria: { Args: { p_memoria: string }; Returns: boolean }
       pode_ver_meta: { Args: { p_meta: string }; Returns: boolean }
       pode_ver_roteiro: { Args: { p_roteiro: string }; Returns: boolean }
+      promover_versao: { Args: { p_versao: string }; Returns: undefined }
       reabrir_memoria: { Args: { p_memoria: string }; Returns: undefined }
       reclassificar_compra: {
         Args: {
@@ -3691,20 +3707,20 @@ export type Database = {
         Args: { p_aceito: boolean; p_convite: string }
         Returns: undefined
       }
-      restaurar_versao: {
-        Args: { p_versao: string }
-        Returns: string
-      }
-      retirar_sugestao: {
-        Args: { p_versao: string }
-        Returns: undefined
-      }
+      restaurar_versao: { Args: { p_versao: string }; Returns: string }
+      retirar_sugestao: { Args: { p_versao: string }; Returns: undefined }
       salvar_paradas: {
         Args: { p_paradas: Json; p_roteiro: string }
         Returns: number
       }
       salvar_planejamento: {
-        Args: { p_dono: string; p_linhas: Json; p_nome: string; p_nota?: string; p_planejamento?: string }
+        Args: {
+          p_dono: string
+          p_linhas: Json
+          p_nome: string
+          p_nota?: string
+          p_planejamento?: string
+        }
         Returns: string
       }
       salvar_secoes: {
