@@ -227,6 +227,30 @@ describe('gastoPorCategoria', () => {
   it('não divide por zero num mês sem compras', () => {
     expect(gastoPorCategoria([])).toEqual([])
   })
+
+  it('sem como medir a minha parte, a fatia não a traz', () => {
+    expect(gastoPorCategoria([categorizada(10, 'Mercado')])[0]!.minhaParte).toBeUndefined()
+  })
+
+  /*
+   * Chico Moedas pinta a sua parte de cada categoria com a cor do tema: a soma
+   * das fatias do rateio e das compras pessoais inteiras, em centavos.
+   */
+  it('soma a minha parte de cada categoria', () => {
+    const fatias = gastoPorCategoria(
+      [
+        categorizada(100, 'Mercado'),
+        { ...categorizada(40, 'Mercado'), space_id: 'pessoal' },
+        categorizada(30.01, 'Lazer'),
+      ],
+      c => (c.space_id === 'pessoal' ? c.valor : c.valor / 2),
+    )
+
+    expect(fatias.map(f => [f.nome, f.total, f.minhaParte])).toEqual([
+      ['Mercado', 140, 90],
+      ['Lazer', 30.01, 15.01],
+    ])
+  })
 })
 
 /*

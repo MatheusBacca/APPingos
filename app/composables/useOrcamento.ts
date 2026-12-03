@@ -171,7 +171,8 @@ export function useSerieMensal(
   return useEspacoQuery(
     alvoOuAtivo(espaco),
     // A janela entra na chave: o painel pede um ano para trás, Chico Moedas meio.
-    computed(() => ['orcamento', 'serie', toValue(competencia), janela.antes, janela.depois]),
+    // O usuário entra na chave: a 'minhaParte' é dele, e calculada sem ele seria zero.
+    computed(() => ['orcamento', 'serie', toValue(competencia), janela.antes, janela.depois, usuarioId.value]),
     async (spaceId): Promise<PontoMensal[]> => {
       const centro = toValue(competencia)
       const inicio = somarMeses(centro, -janela.antes)
@@ -227,6 +228,8 @@ export interface PontoSemanal {
   inicio: string
   fim: string
   total: number
+  /** Sua fatia das compras da semana, pelo rateio — também pelo valor cheio. */
+  minhaParte: number
 }
 
 /**
@@ -242,17 +245,18 @@ export interface PontoSemanal {
  */
 export function useSerieSemanal(competencia: MaybeRefOrGetter<string>, espaco?: Espaco) {
   const supabase = useSupabaseClient()
+  const usuarioId = useUsuarioId()
 
   return useEspacoQuery(
     alvoOuAtivo(espaco),
-    computed(() => ['orcamento', 'semanal', toValue(competencia)]),
+    computed(() => ['orcamento', 'semanal', toValue(competencia), usuarioId.value]),
     async (spaceId): Promise<PontoSemanal[]> => {
       const mes = toValue(competencia)
       const fimDoMes = ultimoDiaDoMes(mes)
 
       const { data, error } = await supabase
         .from('compra')
-        .select('valor_total, data_compra')
+        .select('valor_total, data_compra, participantes:compra_participante(user_id, peso, informado_como)')
         .eq('space_id', spaceId)
         .gte('data_compra', mes)
         .lte('data_compra', fimDoMes)
@@ -268,13 +272,18 @@ export function useSerieSemanal(competencia: MaybeRefOrGetter<string>, espaco?: 
           inicio: `${mes.slice(0, 8)}${String(inicio).padStart(2, '0')}`,
           fim: `${mes.slice(0, 8)}${String(fim).padStart(2, '0')}`,
           total: 0,
+          minhaParte: 0,
         })
       }
 
-      for (const compra of data ?? []) {
-        const dia = partesDaData(compra.data_compra as string).dia
+      const linhas = (data ?? []) as unknown as Array<{ valor_total: number, data_compra: string, participantes: Participante[] | null }>
+      for (const compra of linhas) {
+        const dia = partesDaData(compra.data_compra).dia
         const bloco = blocos[Math.floor((dia - 1) / 7)]
-        if (bloco) bloco.total += Number(compra.valor_total)
+        if (!bloco) continue
+        const valor = Number(compra.valor_total)
+        bloco.total += valor
+        bloco.minhaParte += parteDe(compra.participantes ?? [], usuarioId.value ?? '', valor)
       }
 
       return blocos

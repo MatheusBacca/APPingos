@@ -49,6 +49,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { formatarDia, hojeIso, nomeDoMes, primeiroDoMes } from '@/lib/datas'
+import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { mensagemDeErro } from '@/lib/utils'
 import { avisoDeMesAcertado, itensDaCaixa } from '~/lib/caixa-de-entrada'
@@ -215,27 +216,19 @@ const filtradas = computed(() =>
 // ---- a página do mês ----------------------------------------------------------
 
 /*
- * A caixa abre no mês corrente: com o Open Finance ligado, a pergunta do dia a
- * dia é a fatura que está aberta, não o extrato inteiro. O que ficou para trás
- * está no calendário ("Também esperando"). `?mes=2026-10` abre outro mês, e
+ * A caixa abre no mês do módulo (`useMesDeOrcamentos`) — o mês corrente, se
+ * ninguém navegou: com o Open Finance ligado, a pergunta do dia a dia é a
+ * fatura que está aberta, não o extrato inteiro. O que ficou para trás está no
+ * calendário ("Também esperando"). `?mes=2026-10` abre outro mês, e
  * `?compra=<chave>` abre direto numa compra — é o caminho do Chico Moedas.
+ *
+ * O mês vai para a URL (voltar de outra tela ou recarregar cai na mesma página),
+ * e a `?compra=` sai dela na primeira troca de mês.
  */
 const route = useRoute()
-const router = useRouter()
 
-function mesDaUrl(): string | null {
-  const valor = route.query.mes
-  return typeof valor === 'string' && /^\d{4}-\d{2}$/.test(valor) ? `${valor}-01` : null
-}
-
-const mes = ref(mesDaUrl() ?? primeiroDoMes(hojeIso()))
+const mes = useMesDeOrcamentos({ descartarDaUrl: ['compra'] })
 const dia = ref<string | null>(null)
-
-// O mês vai para a URL: voltar de outra tela (ou recarregar) cai na mesma página.
-watch(mes, (m) => {
-  const { compra: _, ...resto } = route.query
-  router.replace({ query: { ...resto, mes: m.slice(0, 7) } })
-})
 
 const mesesComAlgo = computed(() => mesesDaCaixa(filtradas.value))
 const contagens = computed(() => contagemPorDia(filtradas.value, mes.value))

@@ -38,7 +38,16 @@ const props = defineProps<{
   podeEditar: (compra: CompraDoMes) => boolean
   /** A linha miúda do cartão: data, quem pagou, como divide. */
   detalhe: (compra: CompraDoMes) => string
+  /** Quanto de cada compra é seu — o mesmo destaque da tabela e da lista de "Em que foi". */
+  minhaParte?: (compra: CompraDoMes) => number
 }>()
+
+/** A sua parte, entre zero e o valor; `null` sem a medida ou quando é a compra inteira. */
+function minhaSeParcial(compra: CompraDoMes): number | null {
+  if (!props.minhaParte) return null
+  const parte = Math.min(Math.max(props.minhaParte(compra), 0), compra.valor)
+  return parte >= compra.valor - 0.005 ? null : parte
+}
 
 const aberto = defineModel<boolean>('aberto', { required: true })
 
@@ -67,7 +76,8 @@ const compras = computed(() => props.fatia?.compras ?? [])
           <span v-else>{{ fatia?.nome }}</span>
         </DialogTitle>
         <DialogDescription>
-          {{ dinheiro(fatia?.total ?? 0) }} em {{ periodo }} —
+          {{ dinheiro(fatia?.total ?? 0) }} em {{ periodo }}<template v-if="fatia?.minhaParte !== undefined">
+            (sua parte: <span class="font-medium text-primary">{{ dinheiro(fatia.minhaParte) }}</span>)</template> —
           {{ compras.length === 1 ? '1 compra' : `${compras.length} compras` }},
           da maior para a menor.
         </DialogDescription>
@@ -113,7 +123,17 @@ const compras = computed(() => props.fatia?.compras ?? [])
           </div>
 
           <div class="shrink-0 text-right">
-            <p class="font-semibold tabular-nums">{{ dinheiro(compra.valor) }}</p>
+            <p v-if="minhaSeParcial(compra) !== null" class="tabular-nums">
+              <span class="font-semibold text-primary">{{ dinheiro(minhaSeParcial(compra) ?? 0) }}</span>
+              <span class="text-xs text-muted-foreground"> de {{ dinheiro(compra.valor) }}</span>
+            </p>
+            <p
+              v-else
+              class="font-semibold tabular-nums"
+              :class="minhaParte ? (minhaParte(compra) > 0.005 ? 'text-primary' : 'font-normal text-muted-foreground') : ''"
+            >
+              {{ dinheiro(compra.valor) }}
+            </p>
 
             <!--
               A parcela fica junto do valor porque é ela que explica o número:
