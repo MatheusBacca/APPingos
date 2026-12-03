@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.20.0',
+    titulo: 'Quanto do mês foi seu',
+    descricao: 'Em Orçamentos, o mês escolhido vale para todas as telas do módulo. No Chico Moedas, gráficos e tabelas mostram a sua parte na cor do tema e a dos outros em cinza, e a tabela por mês acompanha o ano do filtro.',
+    data: '2026-12-02',
+  },
+  {
     versao: '1.19.0',
     titulo: 'Finanças a dois',
     descricao: 'No espaço do casal, cada um escolhe o que mostra ao outro (contas, extrato, cartões, investimentos, gastos e salário) e pode deixá-lo montar planejamentos por você. As sugestões dele viram versões que você aceita ou recusa, e o Planejamento mostra lado a lado o seu mês, o do espaço e o dele.',
