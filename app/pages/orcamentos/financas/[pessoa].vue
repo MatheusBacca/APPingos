@@ -25,6 +25,7 @@ import {
   useOutrosMembros,
   useSalarioDe,
 } from '~/composables/useFinancasCompartilhadas'
+import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 
 definePageMeta({ larguraAmpla: true })
@@ -46,7 +47,8 @@ const abertos = computed(() => concessoes.data.value?.get(pessoa.value) ?? new S
 const abriu = (e: EscopoFinancas) => !!membro.value && abertos.value.has(e)
 const fechados = computed(() => ESCOPOS.filter(e => e.escopo !== 'planejar' && !abriu(e.escopo)).map(e => e.rotulo))
 
-const competencia = ref(primeiroDoMes(hojeIso()))
+// O mês do módulo (`useMesDeOrcamentos`): abre no mês em que o Planejamento estava.
+const competencia = useMesDeOrcamentos()
 const desde = computed(() => competencia.value)
 const ate = computed(() => ultimoDiaDoMes(competencia.value))
 

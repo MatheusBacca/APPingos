@@ -70,6 +70,29 @@ function ultima(fatia: FatiaCategoria): string {
 }
 
 const total = computed(() => props.fatias.reduce((t, f) => t + f.total, 0))
+
+/*
+ * Com a minha parte medida (Chico Moedas), a barra deixa de ter a cor da
+ * categoria — que continua no ícone — e passa a dizer de quem é o gasto: a sua
+ * parte na cor do tema, a dos outros em cinza. O comprimento total segue sendo
+ * o peso da categoria no período.
+ */
+const porMinhaParte = computed(() => props.fatias.some(f => f.minhaParte !== undefined))
+
+const minhaTotal = computed(() => props.fatias.reduce((t, f) => t + (f.minhaParte ?? 0), 0))
+
+/** Quanto da própria barra é seu, de 0 a 100%. */
+function minhaFracao(fatia: FatiaCategoria): string {
+  if (fatia.total <= 0) return '0%'
+  return `${Math.min(Math.max((fatia.minhaParte ?? 0) / fatia.total, 0), 1) * 100}%`
+}
+
+function rotulo(fatia: FatiaCategoria): string {
+  const base = `${fatia.nome}: ${quantidade(fatia)}, ${dinheiro(fatia.total)}, ${formatarPercentual(fatia.fracao)} do período`
+  return porMinhaParte.value
+    ? `${base}, sendo ${dinheiro(fatia.minhaParte ?? 0)} seus. Ver as compras.`
+    : `${base}. Ver as compras.`
+}
 </script>
 
 <template>
@@ -84,7 +107,7 @@ const total = computed(() => props.fatias.reduce((t, f) => t + f.total, 0))
         :key="fatia.chave"
         type="button"
         class="block w-full rounded-md px-2 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
-        :aria-label="`${fatia.nome}: ${quantidade(fatia)}, ${dinheiro(fatia.total)}, ${formatarPercentual(fatia.fracao)} do período. Ver as compras.`"
+        :aria-label="rotulo(fatia)"
         @click="emit('selecionar', fatia.chave)"
       >
         <div class="flex items-center gap-3">
@@ -98,7 +121,11 @@ const total = computed(() => props.fatias.reduce((t, f) => t + f.total, 0))
                 O valor é o número que a pessoa lê primeiro; a porcentagem fica
                 ao lado, em tom secundário, e a barra embaixo repete o peso.
               -->
-              <span class="ml-auto shrink-0 text-sm font-semibold tabular-nums">
+              <span v-if="porMinhaParte" class="ml-auto shrink-0 text-sm tabular-nums">
+                <span class="font-semibold text-primary">{{ dinheiro(fatia.minhaParte ?? 0) }}</span>
+                <span class="text-xs text-muted-foreground"> de {{ dinheiro(fatia.total) }}</span>
+              </span>
+              <span v-else class="ml-auto shrink-0 text-sm font-semibold tabular-nums">
                 {{ dinheiro(fatia.total) }}
               </span>
               <span class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
@@ -112,6 +139,14 @@ const total = computed(() => props.fatias.reduce((t, f) => t + f.total, 0))
 
             <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-muted">
               <div
+                v-if="porMinhaParte"
+                class="flex h-full overflow-hidden rounded-full bg-foreground/15 transition-[width]"
+                :style="{ width: largura(fatia) }"
+              >
+                <div class="h-full bg-primary transition-[width]" :style="{ width: minhaFracao(fatia) }" />
+              </div>
+              <div
+                v-else
                 class="h-full rounded-full transition-[width]"
                 :class="preenchimento(fatia)"
                 :style="{ width: largura(fatia) }"
@@ -125,7 +160,18 @@ const total = computed(() => props.fatias.reduce((t, f) => t + f.total, 0))
         A régua embaixo fecha a conta: as barras são frações de um total, e o
         total precisa estar escrito em algum lugar para elas quererem dizer algo.
       -->
-      <p class="border-t pt-2 text-right text-xs text-muted-foreground">
+      <div v-if="porMinhaParte" class="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 border-t pt-2 text-xs text-muted-foreground">
+        <span class="flex items-center gap-1.5">
+          <span class="size-2.5 rounded-sm bg-primary" />
+          Minha parte: <span class="font-medium tabular-nums text-primary">{{ dinheiro(minhaTotal) }}</span>
+        </span>
+        <span class="flex items-center gap-1.5">
+          <span class="size-2.5 rounded-sm bg-foreground/15" />
+          Dos outros: <span class="tabular-nums">{{ dinheiro(Math.max(total - minhaTotal, 0)) }}</span>
+        </span>
+        <span>Total do período: <span class="font-medium tabular-nums text-foreground">{{ dinheiro(total) }}</span></span>
+      </div>
+      <p v-else class="border-t pt-2 text-right text-xs text-muted-foreground">
         Total do período: <span class="font-medium tabular-nums text-foreground">{{ dinheiro(total) }}</span>
       </p>
     </div>

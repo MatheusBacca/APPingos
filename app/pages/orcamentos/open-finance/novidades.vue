@@ -54,6 +54,13 @@ const semNovidadeNaUltima = computed(() =>
 
 const hoje = hojeIso()
 
+/*
+ * O que a sincronização trouxe é do mês de agora: a Caixa abre nele, e não no
+ * mês em que o módulo estava (`useMesDeOrcamentos`) — que pode ser um mês antigo,
+ * onde as compras recém-chegadas não aparecem.
+ */
+const caixaDeHoje = `/orcamentos/open-finance/caixa?mes=${hoje.slice(0, 7)}`
+
 /** "hoje às 07:00", "ontem às 21:52" ou "24 de novembro às 07:00", em Brasília. */
 function quando(iso: string): string {
   return quandoFoi(iso, hoje)
@@ -105,7 +112,7 @@ function parcela(l: LinhaDeNovidade): string {
     >
       <template #acoes>
         <Button as-child variant="outline" class="gap-1.5">
-          <NuxtLink to="/orcamentos/open-finance/caixa">
+          <NuxtLink :to="caixaDeHoje">
             <InboxIcon class="size-4" />
             Caixa de entrada
           </NuxtLink>
@@ -232,7 +239,7 @@ function parcela(l: LinhaDeNovidade): string {
 
             <div v-if="r.resumo.naCaixa > 0" class="flex justify-end">
               <Button as-child size="sm" class="gap-1.5">
-                <NuxtLink to="/orcamentos/open-finance/caixa">
+                <NuxtLink :to="caixaDeHoje">
                   <InboxIcon class="size-4" />
                   Dar destino na caixa de entrada
                 </NuxtLink>

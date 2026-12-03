@@ -9,13 +9,14 @@ import { formatarDia, formatarMes, hojeIso, mesAbreviado, partesDaData, primeiro
 import { formatarPercentual } from '@/lib/dinheiro'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { ehAdmin } from '~/types/database.types'
-import { competenciaDaUrl } from '~/lib/painel-orcamentos'
-import { fracaoDe, gastoPorCategoria, meuBolso, totalDoMes } from '~/types/orcamento'
+import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
+import { fracaoDe, gastoPorCategoria, meuBolso, parteDe, totalDoMes } from '~/types/orcamento'
 import type { CompraDoMes } from '~/types/orcamento'
 import type { Barra } from '~/components/GraficoBarras.vue'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
 import { useMembros } from '~/composables/useMembros'
 import { useComprasDoMes, useSerieMensal, useSerieSemanal, useCategorias, useRemoverCompra } from '~/composables/useOrcamento'
+import type { PontoMensal } from '~/composables/useOrcamento'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 
 /** Os valores em dinheiro seguem o olho de Orçamentos (`useValoresOcultos`). */
@@ -38,9 +39,8 @@ const { data: categorias } = useCategorias()
  */
 const { espacoPessoalId, disponivel: temGavetaPessoal, ligado: mostrandoPessoais, espacoVisivel, ehPessoal } = useGastosPessoais()
 
-// O atalho do painel traz o mês em `?mes=AAAA-MM`; sem ele, o mês de hoje.
-const route = useRoute()
-const competencia = ref(competenciaDaUrl(route.query.mes) ?? primeiroDoMes(hojeIso()))
+// O mês do módulo (`useMesDeOrcamentos`): o do painel, ou o `?mes=AAAA-MM` do atalho.
+const competencia = useMesDeOrcamentos()
 const { data: compras, isPending } = useComprasDoMes(competencia)
 const { data: serie, isFetching: buscandoSerie } = useSerieMensal(competencia)
 const { data: semanal, isFetching: buscandoSemanal } = useSerieSemanal(competencia)
@@ -48,6 +48,17 @@ const { data: semanal, isFetching: buscandoSemanal } = useSerieSemanal(competenc
 const { data: pessoais } = useComprasDoMes(competencia, espacoVisivel)
 const { data: seriePessoal } = useSerieMensal(competencia, undefined, espacoVisivel)
 const { data: semanalPessoal } = useSerieSemanal(competencia, espacoVisivel)
+
+/*
+ * A tabela de "Por mês" é o ano inteiro do mês do filtro, de janeiro a dezembro,
+ * e não o pedaço dele que cabe na janela do gráfico. Uma série à parte, ancorada
+ * em janeiro: o dezembro anterior entra só para a variação de janeiro ter com o
+ * que comparar.
+ */
+const janeiroDoAno = computed(() => `${partesDaData(competencia.value).ano}-01-01`)
+const JANELA_DO_ANO = { antes: 1, depois: 11 }
+const { data: serieDoAno } = useSerieMensal(janeiroDoAno, JANELA_DO_ANO)
+const { data: seriePessoalDoAno } = useSerieMensal(janeiroDoAno, JANELA_DO_ANO, espacoVisivel)
 
 /*
  * As categorias do pessoal são carregadas mesmo com o alternador desligado: dá
@@ -112,6 +123,16 @@ const comprasVisiveis = computed(() =>
   [...(compras.value ?? []), ...comprasPessoais.value],
 )
 
+/**
+ * Quanto de uma compra é seu: a sua fatia do rateio, ou ela inteira se for da
+ * gaveta pessoal. É a medida que pinta com a cor do tema a sua parte nos
+ * gráficos e nas tabelas, e deixa em cinza a dos outros.
+ */
+function minhaParteDe(compra: CompraDoMes): number {
+  if (ehPessoal(compra)) return compra.valor
+  return parteDe(compra.participantes, usuarioId.value ?? '', compra.valor)
+}
+
 function nomeDoMembro(id: string): string {
   return membros.value?.find(m => m.user_id === id)?.exibicao ?? 'Alguém'
 }
@@ -143,17 +164,14 @@ function variacaoEntre(atual: number, anterior: number | undefined): number | nu
  * parte compartilhada enquanto a barra mostra as duas seria uma leitura que não
  * corresponde ao desenho.
  */
-const pessoalPorMes = computed(() =>
-  new Map((seriePessoal.value ?? []).map(p => [p.competencia, p.total])),
-)
-
 const pessoalPorSemana = computed(() =>
   new Map((semanalPessoal.value ?? []).map(b => [b.chave, b.total])),
 )
 
-const barrasMensais = computed<Barra[]>(() => {
-  const pontos = serie.value ?? []
-  const comPessoal = (mes: string, valor: number) => valor + (pessoalPorMes.value.get(mes) ?? 0)
+/** As barras de uma série mensal, com o pessoal empilhado e a sua parte. */
+function barrasDaSerie(pontos: PontoMensal[], pessoais: PontoMensal[]): Barra[] {
+  const pessoalPorMes = new Map(pessoais.map(p => [p.competencia, p.total]))
+  const comPessoal = (mes: string, valor: number) => valor + (pessoalPorMes.get(mes) ?? 0)
 
   return pontos.map((ponto, i) => {
     const anterior = pontos[i - 1]
@@ -162,16 +180,20 @@ const barrasMensais = computed<Barra[]>(() => {
       rotulo: mesAbreviado(ponto.competencia),
       rotuloLongo: formatarMes(ponto.competencia),
       valor: ponto.total,
-      valorSecundario: pessoalPorMes.value.get(ponto.competencia) ?? 0,
+      valorSecundario: pessoalPorMes.get(ponto.competencia) ?? 0,
+      // O pessoal é todo seu: entra inteiro na sua parte.
+      minhaParte: ponto.minhaParte + (pessoalPorMes.get(ponto.competencia) ?? 0),
+      selecionada: ponto.competencia === competencia.value,
       tom: tomDoMes(ponto.competencia),
-      detalhe: `Sua parte do espaço: ${dinheiro(ponto.minhaParte)}`,
       variacao: variacaoEntre(
         comPessoal(ponto.competencia, ponto.total),
         anterior ? comPessoal(anterior.competencia, anterior.total) : undefined,
       ),
     }
   })
-})
+}
+
+const barrasMensais = computed(() => barrasDaSerie(serie.value ?? [], seriePessoal.value ?? []))
 
 const barrasSemanais = computed<Barra[]>(() => {
   const blocos = semanal.value ?? []
@@ -185,6 +207,7 @@ const barrasSemanais = computed<Barra[]>(() => {
       rotuloLongo: `${formatarDia(bloco.inicio)} a ${formatarDia(bloco.fim)}`,
       valor: bloco.total,
       valorSecundario: pessoalPorSemana.value.get(bloco.chave) ?? 0,
+      minhaParte: bloco.minhaParte + (pessoalPorSemana.value.get(bloco.chave) ?? 0),
       // Uma semana dentro do mês visível não tem os três estados do calendário.
       tom: 'atual' as const,
       variacao: variacaoEntre(
@@ -196,14 +219,16 @@ const barrasSemanais = computed<Barra[]>(() => {
 })
 
 /*
- * A tabela de "Por mês" mostra só o ano corrente — o gráfico de barras continua
- * com a janela deslizante inteira (é a projeção da fase 5), só a leitura em
- * texto é que fica mais estreita. Filtrar aqui, não em `barrasMensais`, para
- * uma coisa não puxar a outra.
+ * A tabela de "Por mês" é o ano do mês escolhido no filtro, inteiro — o gráfico
+ * de barras continua com a janela deslizante (é a projeção da fase 5). Já foi o
+ * ano de hoje, e navegar para outro ano deixava a tabela parada no anterior. O
+ * dezembro anterior sai aqui: só veio para a variação de janeiro.
  */
-const barrasMensaisDoAno = computed(() =>
-  barrasMensais.value.filter(b => b.chave.slice(0, 4) === String(partesDaData(mesCorrente.value).ano)),
-)
+const barrasMensaisDoAno = computed(() => {
+  const ano = janeiroDoAno.value.slice(0, 4)
+  return barrasDaSerie(serieDoAno.value ?? [], seriePessoalDoAno.value ?? [])
+    .filter(b => b.chave.slice(0, 4) === ano)
+})
 
 /** "Meio a meio" quando todo mundo tem a mesma fatia; senão, a lista das fatias. */
 function comoDivide(compra: CompraDoMes): string {
@@ -233,7 +258,7 @@ function podeEditar(compra: CompraDoMes): boolean {
 
 // ---- Onde o mês foi parar ----------------------------------------------------
 
-const fatias = computed(() => gastoPorCategoria(comprasVisiveis.value))
+const fatias = computed(() => gastoPorCategoria(comprasVisiveis.value, minhaParteDe))
 
 /**
  * Duas leituras do mesmo mês, e duas perguntas diferentes.
@@ -543,6 +568,7 @@ async function onRemover(compra: CompraDoMes) {
         v-else
         class="mt-3"
         :compras="comprasVisiveis"
+        :minha-parte="minhaParteDe"
         :pode-editar="podeEditar"
         :detalhe="detalheDe"
         :vazio="`Nenhuma compra em ${formatarMes(competencia)}.`"
@@ -555,6 +581,7 @@ async function onRemover(compra: CompraDoMes) {
       v-model:aberto="categoriaVisivel"
       :fatia="fatiaAberta"
       :periodo="formatarMes(competencia)"
+      :minha-parte="minhaParteDe"
       :pode-editar="podeEditar"
       :detalhe="detalheDe"
       @selecionar="editar"

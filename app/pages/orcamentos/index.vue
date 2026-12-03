@@ -40,7 +40,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatarInstante, formatarMes, hojeIso, mesAbreviado, nomeDoMes, partesDaData, primeiroDoMes, somarMeses, tempoRelativo } from '@/lib/datas'
 import { formatarDinheiro, formatarPercentual } from '@/lib/dinheiro'
 import { seloDoBanco } from '~/lib/cartoes'
-import { FAIXAS_PADRAO, aplicadoNasCaixinhas, competenciaDaUrl, consumoDosOutrosEspacos, corDeDado, etiquetaDaMovimentacao, fracaoDoMes, mesNaUrl, quandoFoi, acertoAPagar, repartirSalario, ritmoDoMes, saldoDasContas, saldosNosAcertos, semanasDoPlanejado, somarAcertos, tomDoSalario, variacaoEntre } from '~/lib/painel-orcamentos'
+import { FAIXAS_PADRAO, aplicadoNasCaixinhas,consumoDosOutrosEspacos, corDeDado, etiquetaDaMovimentacao, fracaoDoMes, mesNaUrl, quandoFoi, acertoAPagar, repartirSalario, ritmoDoMes, saldoDasContas, saldosNosAcertos, semanasDoPlanejado, somarAcertos, tomDoSalario, variacaoEntre } from '~/lib/painel-orcamentos'
 import { bancoDaConta, textoParaSelo } from '~/lib/caixa-lista'
 import { rotuloParaRegra } from '~/lib/auto-tag'
 import { CLASSE_BARRA, CLASSE_BARRA_SEM_CATEGORIA, gastoPorCategoria, meuBolso, totalDoMes } from '~/types/orcamento'
@@ -52,6 +52,7 @@ import { useMovimentacoesRecentes } from '~/composables/useCaixaDeEntrada'
 import { useConexoesBancarias } from '~/composables/useContasBancarias'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
 import { useMembros, useMembrosDosEspacos } from '~/composables/useMembros'
+import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useMetas } from '~/composables/useMetas'
 import { useAcertadosNoMes, useCategorias, useComprasDoMes, useComprasDosEspacos, useSerieMensal } from '~/composables/useOrcamento'
 import { useProjecoesDoMes } from '~/composables/useProjecoesDoMes'
@@ -65,12 +66,24 @@ definePageMeta({ larguraAmpla: true })
 useHead({ title: 'Orçamentos · APPingos' })
 
 const store = useSpaceStore()
-const route = useRoute()
 const usuarioId = useUsuarioId()
 const { data: membros, isPending: carregandoNomes } = useMembros()
 
 const mesCorrente = computed(() => primeiroDoMes(hojeIso()))
-const competencia = ref(competenciaDaUrl(route.query.mes) ?? mesCorrente.value)
+/*
+ * O mês é o do módulo inteiro (`useMesDeOrcamentos`): o detalhe abre no mês do
+ * painel e, mudado lá, volta aqui no mesmo mês. Sem gravar na URL: o voltar do
+ * navegador traria o `?mes=` antigo de volta por cima do mês escolhido depois.
+ */
+const competencia = useMesDeOrcamentos({ sincronizarUrl: false })
+
+// Lido o `?mes=` de um link, ele sai da URL: senão o voltar do navegador o traria
+// de volta por cima do mês escolhido depois.
+const route = useRoute()
+if (route.query.mes !== undefined) {
+  const { mes: _, ...resto } = route.query
+  useRouter().replace({ query: resto })
+}
 
 const situacao = computed(() => {
   if (competencia.value < mesCorrente.value) return 'fechado'
@@ -162,6 +175,8 @@ const barras = computed<Barra[]>(() => {
       valor: p.total,
       valorSecundario: pessoalPorMes.value.get(p.competencia) ?? 0,
       tom: p.competencia < mesCorrente.value ? 'passado' : p.competencia > mesCorrente.value ? 'futuro' : 'atual',
+      // O mês do filtro do alto fica marcado no gráfico.
+      selecionada: p.competencia === competencia.value,
       detalhe: `Sua parte do espaço: ${dinheiro(p.minhaParte)}`,
       variacao: variacaoEntre(
         totalDoPonto(p.competencia, p.total),

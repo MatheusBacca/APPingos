@@ -35,7 +35,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatarDia, formatarMes, hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { dataPrevistaDoSalario, descreverRecebimento } from '@/lib/salario'
-import { competenciaDaUrl } from '~/lib/painel-orcamentos'
+import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import type { LinhaDaProjecao } from '~/components/ProjecaoCartao.vue'
 import { useMembros } from '~/composables/useMembros'
 import { useProjecoesDoMes } from '~/composables/useProjecoesDoMes'
@@ -53,11 +53,10 @@ definePageMeta({ larguraAmpla: true })
 useHead({ title: 'Planejamento · Orçamentos · APPingos' })
 
 const store = useSpaceStore()
-const route = useRoute()
 const { data: membros } = useMembros()
 
-// O atalho do painel traz o mês em `?mes=AAAA-MM`; sem ele, o mês de hoje.
-const competencia = ref(competenciaDaUrl(route.query.mes) ?? primeiroDoMes(hojeIso()))
+// O mês do módulo (`useMesDeOrcamentos`): o do painel, ou o `?mes=AAAA-MM` do atalho.
+const competencia = useMesDeOrcamentos()
 const mesCorrente = computed(() => primeiroDoMes(hojeIso()))
 
 // As duas projeções e o que as compõe — as mesmas que o painel de Orçamentos mostra.

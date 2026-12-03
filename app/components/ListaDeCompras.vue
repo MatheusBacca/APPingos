@@ -33,6 +33,12 @@ const props = defineProps<{
   /** A linha miúda do cartão: data, quem pagou, como divide. */
   detalhe: (compra: CompraDoMes) => string
   vazio: string
+  /**
+   * Quanto de cada compra é seu. Presente, o valor da linha diz de quem é: a sua
+   * parte na cor do tema e o total ao lado, em cinza; a compra só dos outros
+   * fica inteira em cinza.
+   */
+  minhaParte?: (compra: CompraDoMes) => number
 }>()
 
 const emit = defineEmits<{
@@ -54,6 +60,18 @@ const ordenadas = computed(() =>
 )
 
 const total = computed(() => props.compras.reduce((t, c) => t + c.valor, 0))
+
+/** A sua parte da compra, entre zero e o valor dela; `null` sem a medida. */
+function minha(compra: CompraDoMes): number | null {
+  if (!props.minhaParte) return null
+  return Math.min(Math.max(props.minhaParte(compra), 0), compra.valor)
+}
+
+/** Meio centavo de folga: o rateio em terços não fecha exato no valor. */
+const toda = (compra: CompraDoMes) => (minha(compra) ?? 0) >= compra.valor - 0.005
+const nenhuma = (compra: CompraDoMes) => (minha(compra) ?? 0) <= 0.005
+
+const minhaTotal = computed(() => props.compras.reduce((t, c) => t + (minha(c) ?? 0), 0))
 </script>
 
 <template>
@@ -90,7 +108,13 @@ const total = computed(() => props.compras.reduce((t, c) => t + c.valor, 0))
           -->
           <div class="flex items-baseline justify-between gap-3">
             <span class="truncate font-medium">{{ compra.descricao }}</span>
-            <span class="shrink-0 font-semibold tabular-nums">{{ dinheiro(compra.valor) }}</span>
+            <span v-if="minhaParte === undefined" class="shrink-0 font-semibold tabular-nums">{{ dinheiro(compra.valor) }}</span>
+            <span v-else-if="toda(compra)" class="shrink-0 font-semibold tabular-nums text-primary">{{ dinheiro(compra.valor) }}</span>
+            <span v-else-if="nenhuma(compra)" class="shrink-0 tabular-nums text-muted-foreground" title="Não é parte sua">{{ dinheiro(compra.valor) }}</span>
+            <span v-else class="shrink-0 tabular-nums">
+              <span class="font-semibold text-primary">{{ dinheiro(minha(compra) ?? 0) }}</span>
+              <span class="text-xs text-muted-foreground"> de {{ dinheiro(compra.valor) }}</span>
+            </span>
           </div>
 
           <div class="mt-1 flex items-center gap-2 text-xs">
@@ -138,6 +162,9 @@ const total = computed(() => props.compras.reduce((t, c) => t + c.valor, 0))
 
       <!-- A mesma régua do modo tabela: as linhas somam um total, e ele é escrito. -->
       <p class="border-t pt-2 text-right text-xs text-muted-foreground">
+        <template v-if="minhaParte">
+          Minha parte: <span class="font-medium tabular-nums text-primary">{{ dinheiro(minhaTotal) }}</span> ·
+        </template>
         Total do período: <span class="font-medium tabular-nums text-foreground">{{ dinheiro(total) }}</span>
       </p>
     </div>

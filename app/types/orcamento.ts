@@ -253,6 +253,8 @@ export interface FatiaCategoria {
   compras: CompraDoMes[]
   /** Fatia do total do período, de 0 a 1. */
   fracao: number
+  /** Quanto de `total` é seu — só quando `gastoPorCategoria` recebe como medir. */
+  minhaParte?: number
 }
 
 /**
@@ -266,8 +268,15 @@ export interface FatiaCategoria {
  *
  * Ordena pelo peso, com "Não categorizado" sempre por último: ele não compete
  * com as categorias de verdade, é o resto que sobrou de fora delas.
+ *
+ * `minhaParteDe`, quando vem, soma também quanto de cada categoria é seu (a sua
+ * fatia do rateio, ou a compra inteira se for pessoal) — é o que Chico Moedas
+ * pinta com a cor do tema, deixando o resto em cinza.
  */
-export function gastoPorCategoria(compras: CompraDoMes[]): FatiaCategoria[] {
+export function gastoPorCategoria(
+  compras: CompraDoMes[],
+  minhaParteDe?: (compra: CompraDoMes) => number,
+): FatiaCategoria[] {
   const fatias = new Map<string, FatiaCategoria>()
 
   for (const compra of compras) {
@@ -282,11 +291,13 @@ export function gastoPorCategoria(compras: CompraDoMes[]): FatiaCategoria[] {
         total: 0,
         compras: [],
         fracao: 0,
+        ...(minhaParteDe ? { minhaParte: 0 } : {}),
       }
       fatias.set(chave, fatia)
     }
 
     fatia.total += compra.valor
+    if (minhaParteDe) fatia.minhaParte = (fatia.minhaParte ?? 0) + minhaParteDe(compra)
     fatia.compras.push(compra)
   }
 
@@ -296,6 +307,7 @@ export function gastoPorCategoria(compras: CompraDoMes[]): FatiaCategoria[] {
     .map(fatia => ({
       ...fatia,
       total: centavos(fatia.total),
+      ...(fatia.minhaParte !== undefined ? { minhaParte: centavos(fatia.minhaParte) } : {}),
       // Da fração crua, não do total já arredondado: as frações precisam fechar em 1.
       fracao: total > 0 ? fatia.total / total : 0,
       compras: [...fatia.compras].sort((a, b) => b.valor - a.valor),
