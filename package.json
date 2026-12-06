@@ -2,7 +2,7 @@
   "name": "appingos",
   "type": "module",
   "private": true,
-  "version": "1.20.0",
+  "version": "1.20.1",
   "scripts": {
     "release": "node scripts/nova-versao.mjs",
     "build": "nuxt build",
