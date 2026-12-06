@@ -379,20 +379,13 @@ export async function listarContas(apiKey: string, itemId: string): Promise<Cont
   return pagina.results
 }
 
-/** Faturas do cartão. Só vêm em conexão regulada (Open Finance) — pode voltar vazio. */
+/**
+ * Faturas do cartão. Só vêm em conexão regulada (Open Finance) — pode voltar
+ * vazio, e é bônus: sem ela a competência cai no mês da transação. Todas as
+ * páginas: a competência do ciclo aberto depende da fatura mais recente.
+ */
 export async function listarFaturas(apiKey: string, accountId: string): Promise<FaturaPluggy[]> {
-  try {
-    const pagina = await pedir<Pagina<FaturaPluggy>>(
-      `/bills?accountId=${encodeURIComponent(accountId)}`,
-      { apiKey },
-    )
-    return pagina.results
-  }
-  catch (e) {
-    // Fatura é bônus: sem ela a competência cai no mês da transação.
-    if (e instanceof ErroPluggy && e.status !== 401) return []
-    throw e
-  }
+  return listaBonus<FaturaPluggy>(`/bills?accountId=${encodeURIComponent(accountId)}`, apiKey)
 }
 
 /**

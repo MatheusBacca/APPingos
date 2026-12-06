@@ -16,6 +16,7 @@ import {
   contextoDasContas,
   dataLocal,
   descricaoDaCompra,
+  janelaComPendentes,
   janelaDeSincronizacao,
   linhasDaConta,
   deduplicar,
@@ -25,6 +26,7 @@ import {
   planoDaCompra,
   somarMesesCompetencia,
   tipoDaConta,
+  ciclosDasFaturasPorCartao,
   vencimentosDasFaturas,
 } from '~/lib/importacao-bancaria'
 import type { ContextoImportacao, TransacaoNormalizada } from '~/lib/importacao-bancaria'
@@ -87,13 +89,78 @@ describe('competência', () => {
     expect(somarMesesCompetencia('2026-03-01', -14)).toBe('2025-01-01')
   })
 
-  it('com a fatura conhecida, é o mês do vencimento (pegadinha 7)', () => {
-    // compra de 28/07 numa fatura que vence em 10/08 é gasto de agosto
-    expect(competenciaDaTransacao('2026-07-28', '2026-08-10T00:00:00.000Z')).toBe('2026-08-01')
+  it('com a fatura conhecida, é o mês anterior ao vencimento — o ciclo (pegadinha 7)', () => {
+    // fatura que fecha em 04/12 e vence em 11/12: é o Pix de novembro
+    expect(competenciaDaTransacao('2026-11-07', '2026-12-11T00:00:00.000Z')).toBe('2026-11-01')
+    // a compra de 02/12 ainda entrou nessa fatura: também é novembro
+    expect(competenciaDaTransacao('2026-12-02', '2026-12-11T00:00:00.000Z')).toBe('2026-11-01')
   })
 
-  it('sem fatura, é o mês da data', () => {
+  it('atravessa a virada do ano', () => {
+    expect(competenciaDaTransacao('2026-12-20', '2027-01-11T00:00:00.000Z')).toBe('2026-12-01')
+  })
+
+  it('sem nada, é o mês da data', () => {
     expect(competenciaDaTransacao('2026-07-28', null)).toBe('2026-07-01')
+  })
+
+  describe('sem a fatura da transação, pelas faturas do cartão', () => {
+    const novembro = { fechamento: '2026-11-04', vencimento: '2026-11-11' }
+    const dezembro = { fechamento: '2026-12-04', vencimento: '2026-12-11' }
+
+    it('depois do último fechamento é o ciclo seguinte (o mês do vencimento dela)', () => {
+      expect(competenciaDaTransacao('2026-12-05', null, [novembro, dezembro])).toBe('2026-12-01')
+      expect(competenciaDaTransacao('2027-01-03', null, [dezembro])).toBe('2026-12-01')
+    })
+
+    it('antes do fechamento é a própria fatura (o mês anterior ao vencimento)', () => {
+      expect(competenciaDaTransacao('2026-12-02', null, [novembro, dezembro])).toBe('2026-11-01')
+      expect(competenciaDaTransacao('2026-12-03', null, [dezembro])).toBe('2026-11-01')
+      expect(competenciaDaTransacao('2026-11-03', null, [dezembro, novembro])).toBe('2026-10-01')
+    })
+
+    it('a compra do dia do fechamento já é da fatura seguinte (como nos dados do Nubank)', () => {
+      expect(competenciaDaTransacao('2026-12-04', null, [novembro, dezembro])).toBe('2026-12-01')
+      expect(competenciaDaTransacao('2026-11-04', null, [novembro, dezembro])).toBe('2026-11-01')
+    })
+
+    it('a fatura em aberto, se vier, não desloca a compra de antes do fechamento', () => {
+      const janeiro = { fechamento: '2027-01-04', vencimento: '2027-01-11' }
+      expect(competenciaDaTransacao('2026-12-02', null, [dezembro, janeiro])).toBe('2026-11-01')
+      expect(competenciaDaTransacao('2026-12-20', null, [dezembro, janeiro])).toBe('2026-12-01')
+    })
+
+    it('fecha no fim do mês e vence no outro: a compra do dia 30 já é do mês seguinte', () => {
+      const fimDoMes = { fechamento: '2026-11-28', vencimento: '2026-12-08' }
+      expect(competenciaDaTransacao('2026-11-30', null, [fimDoMes])).toBe('2026-12-01')
+      expect(competenciaDaTransacao('2026-11-20', null, [fimDoMes])).toBe('2026-11-01')
+    })
+
+    it('longe de qualquer fatura, volta para o mês da data', () => {
+      expect(competenciaDaTransacao('2027-02-10', null, [dezembro])).toBe('2027-02-01')
+      expect(competenciaDaTransacao('2026-09-15', null, [dezembro])).toBe('2026-09-01')
+    })
+  })
+})
+
+describe('as faturas de cada cartão', () => {
+  it('guarda fechamento e vencimento em data de Brasília e ignora fatura sem fechamento', () => {
+    expect(ciclosDasFaturasPorCartao([
+      {
+        cartao: { id: 'nubank' },
+        faturas: [
+          { dueDate: '2026-11-11T00:00:00.000Z', billClosingDate: '2026-11-04T00:00:00.000Z' },
+          { dueDate: '2026-12-11T00:00:00.000Z', billClosingDate: '2026-12-04T00:00:00.000Z' },
+          { dueDate: '2027-01-11T00:00:00.000Z', billClosingDate: null },
+        ],
+      },
+      { cartao: { id: 'sem-fechamento' }, faturas: [{ dueDate: '2026-12-10T00:00:00.000Z' }] },
+    ])).toEqual({
+      nubank: [
+        { fechamento: '2026-11-04', vencimento: '2026-11-11' },
+        { fechamento: '2026-12-04', vencimento: '2026-12-11' },
+      ],
+    })
   })
 })
 
@@ -281,14 +348,14 @@ describe('parcelas (pegadinha 2, invariante 2)', () => {
       valor_total: 1000,
       parcelas: 10,
       data_compra: '2026-08-20',
-      competencia_inicial: '2026-09-01',
+      competencia_inicial: '2026-08-01',
       recuo_meses: 0,
     })
   })
 
   it('vista na parcela 3 de 10, a competência recua 2 meses', () => {
     const plano = planoDaCompra(norm(3))
-    expect(plano.competencia_inicial).toBe('2026-09-01')
+    expect(plano.competencia_inicial).toBe('2026-08-01')
     expect(plano.recuo_meses).toBe(2)
     // e é a mesma compra que a parcela 1 criaria
     const { recuo_meses: _a, ...resto3 } = plano
@@ -337,7 +404,7 @@ describe('parcelas (pegadinha 2, invariante 2)', () => {
     expect(avulsas).toHaveLength(1)
     expect(compras[0]!.transacoes.map(t => t.parcela_numero)).toEqual([2, 3])
     expect(compras[0]!.plano.recuo_meses).toBe(1)
-    expect(compras[0]!.plano.competencia_inicial).toBe('2026-09-01')
+    expect(compras[0]!.plano.competencia_inicial).toBe('2026-08-01')
   })
 
   it('chave só existe em gasto, e só com mais de uma parcela', () => {
@@ -379,6 +446,39 @@ describe('janela de sincronização', () => {
   })
 })
 
+describe('janela com pendentes presas', () => {
+  const janela = { de: '2026-11-26', ate: '2026-12-06' }
+
+  it('sem pendente, a janela fica como está', () => {
+    expect(janelaComPendentes(janela, [])).toEqual(janela)
+  })
+
+  it('recua até um dia antes da pendente mais antiga que já saiu da janela', () => {
+    // O caso de 06/12/2026: compras de 03/11 ainda pendentes, janela começando em 26/11.
+    // Um dia antes: o dateFrom da Pluggy é 03h UTC, e a do banco que só manda o dia vem às 00h UTC.
+    expect(janelaComPendentes(janela, ['2026-11-20', '2026-11-03', '2026-11-15']))
+      .toEqual({ de: '2026-11-02', ate: '2026-12-06' })
+  })
+
+  it('o recuo de um dia atravessa a virada do mês', () => {
+    expect(janelaComPendentes(janela, ['2026-11-01']).de).toBe('2026-10-31')
+  })
+
+  it('pendente dentro da janela não muda nada', () => {
+    expect(janelaComPendentes(janela, ['2026-11-30'])).toEqual(janela)
+  })
+
+  it('pendente mais velha que a janela inicial não conta, e não prende a releitura em 90 dias', () => {
+    expect(janelaComPendentes(janela, ['2026-01-10'])).toEqual(janela)
+    expect(janelaComPendentes(janela, ['2026-01-10', '2026-11-03']).de).toBe('2026-11-02')
+  })
+
+  it('não encurta a janela inicial', () => {
+    const inicial = janelaDeSincronizacao(null, '2026-12-06')
+    expect(janelaComPendentes(inicial, ['2026-11-03'])).toEqual(inicial)
+  })
+})
+
 describe('o lote de uma conta', () => {
   it('normaliza, deduplica e leva a competência da fatura', () => {
     const vencimentos = vencimentosDasFaturas([{ id: 'bill-2', dueDate: '2026-10-10T00:00:00.000Z' }])
@@ -388,7 +488,7 @@ describe('o lote de uma conta', () => {
       { ...contexto, vencimentoDasFaturas: vencimentos },
     )
     expect(lote).toHaveLength(2)
-    expect(lote.find(t => t.parcela_numero === 2)!.competencia).toBe('2026-10-01')
+    expect(lote.find(t => t.parcela_numero === 2)!.competencia).toBe('2026-09-01')
     expect(lote.find(t => t.provider_id === 'X')!.pendente).toBe(false)
   })
 })

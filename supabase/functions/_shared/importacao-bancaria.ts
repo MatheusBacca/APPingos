@@ -119,6 +119,8 @@ export interface ContextoImportacao {
   nomesProprios: string[]
   /** `billId` → vencimento (`YYYY-MM-DD`), quando a Pluggy entrega faturas. */
   vencimentoDasFaturas?: Record<string, string>
+  /** `pluggy_account_id` do cartão → as faturas dele, pelo fechamento e vencimento. */
+  faturasPorCartao?: Record<string, CicloDaFatura[]>
 }
 
 const centavos = (v: number) => Math.round(v * 100) / 100
@@ -170,15 +172,75 @@ export function somarMesesCompetencia(competencia: string, n: number): string {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}-01`
 }
 
+/** Uma fatura de cartão pelas datas que decidem o ciclo, em datas de Brasília. */
+export interface CicloDaFatura {
+  fechamento: string
+  vencimento: string
+}
+
+/** Anda `n` meses numa data (`YYYY-MM-DD`), parando no último dia do mês se preciso. */
+function somarMesesData(data: string, n: number): string {
+  const mes = somarMesesCompetencia(competenciaDe(data), n)
+  const ultimoDia = new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).getUTCDate()
+  const dia = Math.min(Number(data.slice(8, 10)), ultimoDia)
+  return `${mes.slice(0, 7)}-${String(dia).padStart(2, '0')}`
+}
+
 /**
  * Em que mês a transação pesa.
  *
- * Com o vencimento da fatura, é o mês dele — a compra de 28/07 que cai na fatura
- * que vence em 10/08 é gasto de agosto, que é como o casal já lança à mão. Sem
- * fatura (conta corrente, ou conexão que não a entrega), é o mês da data.
+ * No cartão, é o mês ANTERIOR ao vencimento da fatura: a fatura que fecha em
+ * 04/12 e vence em 11/12 é o Pix que o casal faz no começo de dezembro sobre
+ * novembro, então tudo o que está nela é gasto de novembro — inclusive a compra
+ * de 02/12, que ainda entrou nela. É o ciclo da fatura, e não a data da compra
+ * nem o vencimento (decisão do usuário em 06/12/2026; até a v1.20.0 era o mês
+ * do vencimento, e o que entrava pela caixa caía um mês depois do Pix certo).
+ *
+ * Sem a fatura da transação (ciclo ainda aberto, ou pendente), as faturas do
+ * cartão dizem o ciclo: a primeira que fecha DEPOIS do dia da compra é a dela
+ * (o mês anterior ao vencimento). A compra do próprio dia do fechamento já é da
+ * fatura seguinte — é o que os dados reais mostram (Nubank: a de 04/10 caiu na
+ * fatura que fechou em 04/11). Do último fechamento conhecido em diante, é a
+ * fatura seguinte (o mês do vencimento da última). Longe de qualquer fatura
+ * (mais de um mês), ou sem nada disso (conta corrente, conexão que não entrega
+ * faturas), é o mês da data.
  */
-export function competenciaDaTransacao(data: string, vencimentoFatura?: string | null): string {
-  return competenciaDe(vencimentoFatura ? dataLocal(vencimentoFatura) : data)
+export function competenciaDaTransacao(
+  data: string,
+  vencimentoFatura?: string | null,
+  faturasDoCartao?: CicloDaFatura[] | null,
+): string {
+  if (vencimentoFatura) return somarMesesCompetencia(competenciaDe(dataLocal(vencimentoFatura)), -1)
+
+  if (faturasDoCartao?.length) {
+    const ordenadas = [...faturasDoCartao].sort((a, b) => a.fechamento.localeCompare(b.fechamento))
+    const dela = ordenadas.find(f => f.fechamento > data)
+    if (dela) {
+      if (data >= somarMesesData(dela.fechamento, -1)) return somarMesesCompetencia(competenciaDe(dela.vencimento), -1)
+    } else {
+      const ultima = ordenadas[ordenadas.length - 1]!
+      if (data < somarMesesData(ultima.fechamento, 1)) return competenciaDe(ultima.vencimento)
+    }
+  }
+
+  return competenciaDe(data)
+}
+
+/**
+ * As faturas de cada cartão (`pluggy_account_id` → ciclos), para a competência
+ * do que ainda não tem fatura. Fatura sem fechamento não serve.
+ */
+export function ciclosDasFaturasPorCartao(
+  faturasPorCartao: Array<{ cartao: { id: string }, faturas: Array<{ dueDate: string, billClosingDate?: string | null }> }>,
+): Record<string, CicloDaFatura[]> {
+  const resultado: Record<string, CicloDaFatura[]> = {}
+  for (const { cartao, faturas } of faturasPorCartao) {
+    const ciclos = faturas
+      .filter(f => f.billClosingDate)
+      .map(f => ({ fechamento: dataLocal(f.billClosingDate!), vencimento: dataLocal(f.dueDate) }))
+    if (ciclos.length) resultado[cartao.id] = ciclos
+  }
+  return resultado
 }
 
 // ---------------------------------------------------------------------------
@@ -530,7 +592,11 @@ export function normalizarTransacao(
     valor,
     sentido,
     data,
-    competencia: competenciaDaTransacao(data, vencimento),
+    competencia: competenciaDaTransacao(
+      data,
+      vencimento,
+      conta.tipo === 'cartao' ? contexto.faturasPorCartao?.[conta.pluggyId] : null,
+    ),
     pendente: t.status === 'PENDING',
     parcela_numero: parcelado ? (cartao?.installmentNumber ?? null) : null,
     parcelas_total: parcelado ? total : null,
@@ -679,6 +745,36 @@ export function janelaDeSincronizacao(sincronizadoEm: string | null, hoje: strin
     ? somarDiasIso(dataLocal(sincronizadoEm), -SOBREPOSICAO_DIAS)
     : somarDiasIso(hoje, -JANELA_INICIAL_DIAS)
   return { de, ate: hoje }
+}
+
+/**
+ * A janela de uma conta, recuada até a pendente mais antiga que ainda está lá.
+ *
+ * No cartão, a Pluggy só troca pendente → lançada perto do fechamento da fatura,
+ * semanas depois da compra, e não nos poucos dias que a sobreposição cobre. Se a
+ * janela não recua, a linha sai dela ainda pendente e nunca mais é relida: fica
+ * presa, e a caixa de entrada (que esconde pendente) nunca a mostra. Recuar até
+ * ela faz a releitura trazer a versão lançada (mesmo `provider_id`, o upsert
+ * troca) ou, se o banco trocou o id, deixa `ingerir_transacoes` apagar a
+ * pendente fantasma, que ela só limpa dentro da janela pedida.
+ *
+ * Recua UM DIA ANTES da pendente: o `dateFrom` que vai para a Pluggy é a
+ * meia-noite de Brasília (03h UTC), e a transação de banco que só manda o dia
+ * chega carimbada às 00h UTC — no dia exato, ela ficaria fora da busca e seria
+ * apagada como fantasma justamente quando deveria ser resgatada.
+ *
+ * Pendente mais velha que a janela inicial (90 dias) não conta: a Pluggy já a
+ * esqueceu, e contá-la deixaria a releitura daquela conta em 90 dias para sempre.
+ */
+export function janelaComPendentes(
+  janela: { de: string, ate: string },
+  datasDasPendentes: readonly string[],
+): { de: string, ate: string } {
+  const teto = somarDiasIso(janela.ate, -JANELA_INICIAL_DIAS)
+  const maisAntiga = datasDasPendentes.filter(d => d > teto).sort()[0]
+  if (!maisAntiga) return janela
+  const recuo = somarDiasIso(maisAntiga, -1)
+  return recuo < janela.de ? { de: recuo, ate: janela.ate } : janela
 }
 
 /** `billId` → vencimento, para a competência sair da fatura (pegadinha 7). */
@@ -1051,6 +1147,7 @@ export function itemPodeSerDe(item: { clientUserId?: string | null }, userId: st
 export function contextoDasContas(
   contas: Array<Pick<ContaPluggy, 'owner' | 'taxNumber'>>,
   vencimentoDasFaturas: Record<string, string> = {},
+  faturasPorCartao: Record<string, CicloDaFatura[]> = {},
 ): ContextoImportacao {
   const documentos = new Set<string>()
   const nomes = new Set<string>()
@@ -1062,5 +1159,5 @@ export function contextoDasContas(
     if (nome) nomes.add(nome)
   }
 
-  return { documentosProprios: [...documentos], nomesProprios: [...nomes], vencimentoDasFaturas }
+  return { documentosProprios: [...documentos], nomesProprios: [...nomes], vencimentoDasFaturas, faturasPorCartao }
 }

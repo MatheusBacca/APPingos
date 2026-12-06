@@ -68,10 +68,12 @@ import {
   finaisDosCartoes,
   investimentoParaLinha,
   itemPodeSerDe,
+  janelaComPendentes,
   janelaDeSincronizacao,
   linhasDaConta,
   movimentoParaLinha,
   tipoDaConta,
+  ciclosDasFaturasPorCartao,
   vencimentosDasFaturas,
   type TransacaoNormalizada,
 } from '../_shared/importacao-bancaria.ts'
@@ -463,7 +465,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       cartoes.map(async c => ({ cartao: c, faturas: await listarFaturas(apiKey, c.id) })),
     )
     const faturas = faturasPorCartao.flatMap(f => f.faturas)
-    const contexto = contextoDasContas(contasPluggy, vencimentosDasFaturas(faturas))
+    const contexto = contextoDasContas(contasPluggy, vencimentosDasFaturas(faturas), ciclosDasFaturasPorCartao(faturasPorCartao))
 
     await gravarCreditoEFaturas(supabase, conexao.user_id, contaDoApp, contasPluggy, faturasPorCartao)
 
@@ -478,7 +480,29 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
     const hoje = dataLocal(new Date().toISOString())
     // Abaixo da versão da coleta, relê a janela inicial para preencher as colunas novas.
     const releitura = (conexao.versao_coleta ?? 0) < VERSAO_COLETA
-    const { de, ate } = janelaDeSincronizacao(releitura ? null : conexao.sincronizado_em, hoje)
+    const { de: deDaConexao, ate } = janelaDeSincronizacao(releitura ? null : conexao.sincronizado_em, hoje)
+
+    /*
+      As pendentes de cada conta, ainda sem destino (pendente não se classifica).
+      A janela da conta recua até a mais antiga delas, para a releitura trazer a
+      versão lançada ou limpar a fantasma (ver `janelaComPendentes`). Das mais
+      antigas para as mais novas: se o limite de linhas do PostgREST cortar, corta
+      as recentes, que a janela normal já cobre.
+    */
+    const { data: pendentes, error: erroPendentes } = await supabase
+      .from('transacao_bancaria')
+      .select('conta_id, data')
+      .eq('conexao_id', conexao.id)
+      .eq('pendente', true)
+      .is('destino', null)
+      .order('data', { ascending: true })
+    if (erroPendentes) throw new Error(erroPendentes.message)
+    const pendentesDaConta = new Map<string, string[]>()
+    for (const p of pendentes ?? []) {
+      const lista = pendentesDaConta.get(p.conta_id as string) ?? []
+      lista.push(p.data as string)
+      pendentesDaConta.set(p.conta_id as string, lista)
+    }
 
     /*
       As regras com "Classificar sozinha" ligado (regra_classificacao.automatica).
@@ -497,6 +521,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       const conta = contaDoApp.get(contaPluggy.id)
       if (!conta) continue
 
+      const { de } = janelaComPendentes({ de: deDaConexao, ate }, pendentesDaConta.get(conta.id) ?? [])
       const transacoes = await listarTransacoes(apiKey, contaPluggy.id, de, ate)
       await amostra(`transacoes:${contaPluggy.id}`, amostraDeTransacoes(transacoes))
       const linhas = linhasDaConta(transacoes, { pluggyId: contaPluggy.id, tipo: tipoDaConta(contaPluggy) }, contexto)

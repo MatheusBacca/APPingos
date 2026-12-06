@@ -170,6 +170,14 @@ deixa de ser "informação que só quem comprou tem" (comentário da migration d
 Mas a Pluggy só entrega faturas em conexão regulada. O MeuPluggy é Open Finance, então deve
 vir — **confirmar com dado real**. Sem fatura, vale a regra de hoje: mês da compra, editável.
 
+> **Revisto em 06/12/2026 (v1.20.1):** a competência do cartão é o **ciclo** da fatura, o mês
+> anterior ao vencimento — a fatura que fecha em 04/12 e vence em 11/12 é o Pix que o casal faz
+> no começo de dezembro sobre novembro. Antes era o mês do vencimento, e o que vinha do banco
+> caía um mês depois do Pix certo. Sem a fatura da transação (ciclo aberto), a última fatura
+> fechada do cartão decide o ciclo (`competenciaDaTransacao`). A compra do dia do fechamento já
+> é da fatura seguinte (dado real do Nubank). Compra criada antes da v1.20.1 fica no mês em que
+> foi lançada: a releitura atualiza a competência da transação, não a da compra.
+
 **8. Consentimento expira.** Consentimento de Open Finance tem validade (em geral até 12
 meses). A tela de contas conectadas mostra o status de cada item e o
 `consentimento_expira_em`, e avisa antes de vencer. A renovação é no MeuPluggy. **Não sei se
