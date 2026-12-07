@@ -6,7 +6,16 @@
  * ignorar) só vem do que a pessoa escolheu — a marca não sabe de quem é o gasto.
  */
 import { describe, expect, it } from 'vitest'
-import { podeSerAutomatica, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
+import {
+  limparNomeDaRegra,
+  nomeDaTransacao,
+  nomeDeExibicaoDaRegra,
+  nomeParaAprender,
+  podeSerAutomatica,
+  rotuloParaRegra,
+  sugerirClassificacao,
+} from '~/lib/auto-tag'
+import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
 import type { RegraAprendida } from '~/lib/auto-tag'
 
 function regra(extra: Partial<RegraAprendida> = {}): RegraAprendida {
@@ -212,5 +221,75 @@ describe('podeSerAutomatica', () => {
     expect(podeSerAutomatica({ destino: 'pessoal', vezes: 2 })).toBe(false)
     expect(podeSerAutomatica({ destino: 'casal', vezes: 10 })).toBe(false)
     expect(podeSerAutomatica({ destino: 'ignorar', vezes: 10 })).toBe(false)
+  })
+})
+
+describe('o nome que a pessoa deu ao estabelecimento', () => {
+  const LIFE = 'PDV*LIFE COMERCIO      CURITIBA      BRA'
+  const chaveLife = chaveDoEstabelecimento(LIFE)
+  const frigo = regra({ chave: chaveLife, rotulo: 'Pdv Life Comercio', categoria_nome: 'Mercado', nome: 'Frigo Life' })
+
+  it('vem na sugestão da regra do mesmo estabelecimento', () => {
+    expect(sugerirClassificacao({ descricao: LIFE }, [frigo], [])!.nome).toBe('Frigo Life')
+  })
+
+  it('vale também pela regra do nome que a Pluggy deu', () => {
+    const r = regra({ chave: chaveDoEstabelecimento('Life Comercio de Carne'), rotulo: 'Life', nome: 'Frigo Life' })
+    const s = sugerirClassificacao({ descricao: 'XPTO*9981 CURITIBA', estabelecimento_nome: 'Life Comercio de Carne' }, [r], [])
+    expect(s!.nome).toBe('Frigo Life')
+  })
+
+  it('não passa para outro estabelecimento da mesma marca', () => {
+    const pizzaria = regra({ chave: 'restaurante x', rotulo: 'iFood', nome: 'Pizza do Zé', vezes: 4 })
+    const s = sugerirClassificacao({ descricao: 'IFD*RESTAURANTE Y' }, [pizzaria], [])!
+    expect(s.origem).toBe('regra')
+    expect(s.nome).toBeNull()
+  })
+
+  it('sem nome escolhido (ou só espaços), a sugestão vem sem nome', () => {
+    expect(sugerirClassificacao({ descricao: LIFE }, [{ ...frigo, nome: null }], [])!.nome).toBeNull()
+    expect(sugerirClassificacao({ descricao: LIFE }, [{ ...frigo, nome: '   ' }], [])!.nome).toBeNull()
+    expect(sugerirClassificacao({ descricao: 'IFD*IFOOD.COM AGENCIA DE' }, [], [])!.nome).toBeNull()
+  })
+
+  it('nomeDaTransacao usa o nome escolhido, senão o do app', () => {
+    expect(nomeDaTransacao({ descricao: LIFE }, [frigo])).toBe('Frigo Life')
+    expect(nomeDaTransacao({ descricao: LIFE }, [])).toBe(rotuloParaRegra({ descricao: LIFE }))
+    expect(nomeDaTransacao({ descricao: LIFE }, null)).toBe(rotuloParaRegra({ descricao: LIFE }))
+    expect(nomeDaTransacao({ descricao: 'IFD*RESTAURANTE Y' }, [regra({ chave: 'restaurante x', nome: 'Pizza do Zé' })])).toBe('iFood')
+  })
+
+  it('nomeDeExibicaoDaRegra mostra o nome escolhido, senão o rótulo', () => {
+    expect(nomeDeExibicaoDaRegra({ rotulo: 'Microsoft', nome: 'Xbox Game Pass' })).toBe('Xbox Game Pass')
+    expect(nomeDeExibicaoDaRegra({ rotulo: 'Microsoft', nome: null })).toBe('Microsoft')
+    expect(nomeDeExibicaoDaRegra({ rotulo: 'Microsoft', nome: ' ' })).toBe('Microsoft')
+  })
+
+  describe('nomeParaAprender', () => {
+    it('descrição diferente do nome do app vira o nome da regra, limpa', () => {
+      expect(nomeParaAprender('  Frigo   Life ', 'Pdv Life Comercio')).toBe('Frigo Life')
+    })
+
+    it('igual ao nome do app (ou vazia) apaga o nome escolhido', () => {
+      expect(nomeParaAprender('Microsoft', 'Microsoft')).toBe('')
+      expect(nomeParaAprender(' Microsoft ', 'Microsoft')).toBe('')
+      expect(nomeParaAprender('   ', 'Microsoft')).toBe('')
+    })
+
+    it('corta em 80 letras, o limite do banco, sem espaço no fim', () => {
+      const longo = `${'a'.repeat(79)} bbbb`
+      const nome = nomeParaAprender(longo, 'X')
+      expect(nome).toBe('a'.repeat(79))
+      expect(nome.length).toBeLessThanOrEqual(80)
+    })
+  })
+
+  it('limparNomeDaRegra junta espaços e respeita o limite', () => {
+    expect(limparNomeDaRegra('  Xbox 	 Game  Pass ')).toBe('Xbox Game Pass')
+    expect(limparNomeDaRegra('x'.repeat(100))).toHaveLength(80)
+    // 80 letras como o Postgres conta: o emoji não é cortado ao meio.
+    const comEmoji = limparNomeDaRegra(`${'x'.repeat(79)}🍖🍖`)
+    expect(Array.from(comEmoji)).toHaveLength(80)
+    expect(comEmoji.endsWith('🍖')).toBe(true)
   })
 })

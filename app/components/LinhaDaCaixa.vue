@@ -37,7 +37,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ abrir: [], aceitar: [], ignorar: [] }>()
 
-const titulo = computed(() => props.pessoas || rotuloParaRegra(props.item.principal))
+const titulo = computed(() => props.pessoas || props.sugestao?.nome || rotuloParaRegra(props.item.principal))
 const valor = computed(() => valorDoItem(props.item))
 
 /** "3/10", ou "2–3/10" quando o extrato trouxe mais de uma parcela de uma vez. */

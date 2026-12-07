@@ -26,7 +26,7 @@ import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { itensDaCaixa } from '~/lib/caixa-de-entrada'
 import type { ItemDaCaixa } from '~/lib/caixa-de-entrada'
 import { bancoDaConta, mesDoItem, pendentesDoCasal, rotuloDaConta, textoParaSelo, valorDoItem } from '~/lib/caixa-lista'
-import { rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
+import { nomeDaTransacao, sugerirClassificacao } from '~/lib/auto-tag'
 import { iconeDaCategoria } from '~/lib/icones-categoria'
 import { rotuloDaCategoriaNaCaixa } from '~/lib/categorias-pluggy'
 import { usePendenciasDoEspaco, useRegrasClassificacao, useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
@@ -158,7 +158,7 @@ const nomeDaFatura = computed(() => nomeDoMes(props.competencia).toLowerCase())
           <NuxtLink
             :to="linkDe(item)"
             class="flex items-center gap-3 rounded-xl border bg-background/40 p-3 transition-colors hover:border-primary/40 hover:bg-primary/5"
-            :aria-label="`${rotuloParaRegra(item.principal)}, ${dinheiro(valorDoItem(item))}. Classificar na caixa de entrada.`"
+            :aria-label="`${nomeDaTransacao(item.principal, regras)}, ${dinheiro(valorDoItem(item))}. Classificar na caixa de entrada.`"
           >
             <span class="relative shrink-0">
               <IconeDaCompra :descricao="textoParaSelo(item.principal)" :categoria="categoriaDe(item)" />
@@ -166,7 +166,7 @@ const nomeDaFatura = computed(() => nomeDoMes(props.competencia).toLowerCase())
             </span>
 
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium">{{ rotuloParaRegra(item.principal) }}</span>
+              <span class="block truncate font-medium">{{ nomeDaTransacao(item.principal, regras) }}</span>
               <span class="block truncate text-xs text-muted-foreground">{{ rotuloDaConta(contaDe(item.principal.conta_id), item.principal.cartao_final) }}</span>
             </span>
 

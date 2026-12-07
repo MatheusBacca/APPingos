@@ -2658,6 +2658,7 @@ export type Database = {
           chave: string
           destino: string
           id: string
+          nome: string | null
           rotulo: string
           ultima_vez: string
           user_id: string
@@ -2670,6 +2671,7 @@ export type Database = {
           chave: string
           destino: string
           id?: string
+          nome?: string | null
           rotulo: string
           ultima_vez?: string
           user_id?: string
@@ -2682,6 +2684,7 @@ export type Database = {
           chave?: string
           destino?: string
           id?: string
+          nome?: string | null
           rotulo?: string
           ultima_vez?: string
           user_id?: string
@@ -3231,6 +3234,7 @@ export type Database = {
           p_categoria_nome?: string
           p_chave: string
           p_destino: string
+          p_nome?: string
           p_rotulo: string
         }
         Returns: {
@@ -3240,6 +3244,7 @@ export type Database = {
           chave: string
           destino: string
           id: string
+          nome: string | null
           rotulo: string
           ultima_vez: string
           user_id: string

@@ -34,6 +34,8 @@ export interface RegraAprendida {
   categoria_nome: string | null
   vezes: number
   automatica: boolean
+  /** O nome que a pessoa escolheu para o estabelecimento ("Frigo Life"); nulo = vale o `rotulo`. */
+  nome?: string | null
 }
 
 export type Origem = 'regra' | 'estabelecimento' | 'pluggy'
@@ -49,6 +51,12 @@ export interface Sugestao {
   estabelecimento: Estabelecimento | null
   /** A chave do estabelecimento — é com ela que a classificação ensina. */
   chave: string
+  /**
+   * O nome que a pessoa deu a ESTE estabelecimento (`regra_classificacao.nome`),
+   * para a compra nascer com ele. Nunca vem de outro estabelecimento da mesma
+   * marca: "Pizza do Zé" no iFood não é o nome do outro restaurante do iFood.
+   */
+  nome: string | null
 }
 
 /** O pedaço de `transacao_bancaria` que a sugestão usa. */
@@ -91,10 +99,31 @@ function marcaDaRegra(r: RegraAprendida): string | null {
 }
 
 /**
- * A regra que vale para esta transação: a da mesma chave; senão a do nome do
- * estabelecimento que a Pluggy mandou; senão — para marca conhecida — a mais
- * repetida entre as regras da mesma marca ("IFOOD *PIZZARIA X" e
- * "IFOOD *RESTAURANTE Y" têm chaves diferentes, mas o iFood é o mesmo).
+ * A regra DESTE estabelecimento: a da mesma chave; senão a do nome do
+ * estabelecimento que a Pluggy mandou.
+ */
+function regraDoEstabelecimento(chave: string, t: TransacaoParaSugerir, regras: readonly RegraAprendida[]): RegraAprendida | null {
+  const exata = regras.find(r => r.chave === chave)
+  if (exata) return exata
+
+  if (t.estabelecimento_nome) {
+    const chaveDoNome = chaveDoEstabelecimento(t.estabelecimento_nome)
+    const pelaPluggy = chaveDoNome ? regras.find(r => r.chave === chaveDoNome) : undefined
+    if (pelaPluggy) return pelaPluggy
+  }
+  return null
+}
+
+/** O nome escolhido de uma regra, limpo; nulo quando não há. */
+function nomeDaRegra(r: RegraAprendida | null | undefined): string | null {
+  return r?.nome?.trim() || null
+}
+
+/**
+ * A regra que vale para esta transação: a deste estabelecimento; senão — para
+ * marca conhecida — a mais repetida entre as regras da mesma marca
+ * ("IFOOD *PIZZARIA X" e "IFOOD *RESTAURANTE Y" têm chaves diferentes, mas o
+ * iFood é o mesmo).
  */
 function regraQueVale(
   chave: string,
@@ -102,14 +131,8 @@ function regraQueVale(
   estabelecimento: Estabelecimento | null,
   regras: RegraAprendida[],
 ): { regra: RegraAprendida, daMarca: boolean } | null {
-  const exata = regras.find(r => r.chave === chave)
-  if (exata) return { regra: exata, daMarca: false }
-
-  if (t.estabelecimento_nome) {
-    const chaveDoNome = chaveDoEstabelecimento(t.estabelecimento_nome)
-    const pelaPluggy = chaveDoNome ? regras.find(r => r.chave === chaveDoNome) : undefined
-    if (pelaPluggy) return { regra: pelaPluggy, daMarca: false }
-  }
+  const doEstabelecimento = regraDoEstabelecimento(chave, t, regras)
+  if (doEstabelecimento) return { regra: doEstabelecimento, daMarca: false }
 
   if (estabelecimento) {
     const daMarca = regras
@@ -149,6 +172,7 @@ export function sugerirClassificacao(
         : vezes === 1 ? 'Como da última vez' : `Como nas últimas ${vezes} vezes`,
       estabelecimento,
       chave,
+      nome: daMarca ? null : nomeDaRegra(regra),
     }
   }
 
@@ -164,6 +188,7 @@ export function sugerirClassificacao(
       motivo: `${estabelecimento.nome} costuma ser ${categoriaNome}`,
       estabelecimento,
       chave,
+      nome: null,
     }
   }
 
@@ -180,6 +205,7 @@ export function sugerirClassificacao(
       motivo: `Categoria do banco: ${categoriaNome}`,
       estabelecimento: null,
       chave,
+      nome: null,
     }
   }
 
@@ -208,6 +234,39 @@ export function rotuloParaRegra(t: TransacaoParaSugerir): string {
   const doBanco = t.estabelecimento_nome?.trim()
   if (doBanco) return capitalizar(doBanco.toLowerCase())
   return capitalizar(chaveDoEstabelecimento(t.descricao)) || t.descricao.trim()
+}
+
+/**
+ * O nome com que a transação aparece e com que a compra nasce: o que a pessoa
+ * escolheu para o estabelecimento, se escolheu; senão o `rotuloParaRegra`.
+ */
+export function nomeDaTransacao(t: TransacaoParaSugerir, regras: readonly RegraAprendida[] | null | undefined): string {
+  const regra = regras?.length ? regraDoEstabelecimento(chaveDoEstabelecimento(t.descricao), t, regras) : null
+  return nomeDaRegra(regra) ?? rotuloParaRegra(t)
+}
+
+/** O nome que uma regra mostra na tela: o escolhido, senão o deduzido. */
+export function nomeDeExibicaoDaRegra(r: Pick<RegraAprendida, 'rotulo' | 'nome'>): string {
+  return r.nome?.trim() || r.rotulo
+}
+
+/**
+ * O `p_nome` de `aprender_classificacao` a partir da descrição que a pessoa
+ * confirmou: igual ao nome que o app daria (`rotulo`) é "sem nome escolhido"
+ * (vazio, que apaga um nome antigo); diferente é o nome novo. Até 80 letras,
+ * o limite do banco.
+ */
+export function nomeParaAprender(descricao: string, rotulo: string): string {
+  const limpa = limparNomeDaRegra(descricao)
+  return !limpa || limpa === rotulo.trim() ? '' : limpa
+}
+
+/**
+ * Um nome de regra como o banco aceita: sem espaços sobrando, até 80 letras
+ * (contadas como o Postgres conta — um emoji é uma, e nunca é cortado ao meio).
+ */
+export function limparNomeDaRegra(nome: string): string {
+  return Array.from(nome.trim().replace(/\s+/g, ' ')).slice(0, 80).join('').trim()
 }
 
 /** O rótulo curto do destino de uma regra, para a tela. */

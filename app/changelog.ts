@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.21.0',
+    titulo: 'Cada lugar com o nome que você der',
+    descricao: 'Em Orçamentos, as regras aprendidas guardam um nome seu para o estabelecimento: digite na descrição ao classificar, ou toque no lápis em Regras aprendidas, e as próximas compras de lá já chegam com esse nome — o açougue do extrato vira o Frigo Life.',
+    data: '2026-12-06',
+  },
+  {
     versao: '1.20.1',
     titulo: 'As compras do cartão no mês certo',
     descricao: 'O que entra pelo cartão agora cai no mês do ciclo da fatura — a que fecha no começo de dezembro é o acerto de novembro — e as compras que ficavam presas como pendentes voltam a aparecer na caixa de entrada.',

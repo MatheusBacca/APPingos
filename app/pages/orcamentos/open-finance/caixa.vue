@@ -70,7 +70,7 @@ import {
   valorDoItem,
 } from '~/lib/caixa-lista'
 import type { FiltroDaCaixa, Origem } from '~/lib/caixa-lista'
-import { ROTULO_DESTINO_DA_REGRA, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
+import { ROTULO_DESTINO_DA_REGRA, nomeDaTransacao, sugerirClassificacao } from '~/lib/auto-tag'
 import type { Sugestao } from '~/lib/auto-tag'
 import { seloDoBanco } from '~/lib/cartoes'
 import { nomeDoBanco } from '~/lib/instituicoes'
@@ -631,7 +631,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
         v-if="itemSelecionado"
         class="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
       >
-        <DialogTitle class="sr-only">{{ rotuloParaRegra(itemSelecionado.principal) }}</DialogTitle>
+        <DialogTitle class="sr-only">{{ nomeDaTransacao(itemSelecionado.principal, regras) }}</DialogTitle>
         <DialogDescription class="sr-only">Detalhes da compra e para onde ela vai.</DialogDescription>
         <DetalheDaCaixa
           :item="itemSelecionado"
@@ -662,7 +662,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
           <li v-for="item in aceitaveis" :key="item.chave" class="flex items-center gap-3 px-3 py-2">
             <IconeDaCompra :descricao="textoParaSelo(item.principal)" :categoria="sugestoes.get(item.chave)?.categoriaNome" tamanho="sm" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium">{{ rotuloParaRegra(item.principal) }}</span>
+              <span class="block truncate font-medium">{{ nomeDaTransacao(item.principal, regras) }}</span>
               <span class="block truncate text-xs text-muted-foreground">{{ resumoDaSugestao(sugestoes.get(item.chave)) }}</span>
             </span>
             <span class="shrink-0 tabular-nums">{{ dinheiro(valorDoItem(item)) }}</span>

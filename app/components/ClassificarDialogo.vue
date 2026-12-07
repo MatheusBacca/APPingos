@@ -41,7 +41,7 @@ import {
 } from '~/lib/caixa-de-entrada'
 import type { DivisaoRapida, ItemDaCaixa, ModoClassificacao } from '~/lib/caixa-de-entrada'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
-import { ROTULO_DESTINO_DA_REGRA, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
+import { ROTULO_DESTINO_DA_REGRA, nomeParaAprender, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
 import { rateioIgual } from '~/types/orcamento'
 import { useCategorias } from '~/composables/useOrcamento'
 import {
@@ -89,6 +89,8 @@ const caixinhaEscolhida = ref<string | null>(null)
 const novaCaixinha = ref<{ nome: string, space_id: string } | null>(null)
 /** A pessoa mexeu na categoria: a sugestão para de sobrescrever o campo. */
 const categoriaTocada = ref(false)
+/** A pessoa mexeu na descrição: o nome da regra para de sobrescrever o campo. */
+const descricaoTocada = ref(false)
 
 const { data: renda } = useMinhaRenda()
 
@@ -98,7 +100,8 @@ watch(() => [props.item, props.modo] as const, ([item]) => {
   espacoCasal.value = ativo?.tipo === 'casal' ? ativo.id : (espacosDeCasal.value[0]?.id ?? null)
   // O nome de onde foi ("iFood"), não o texto cru do extrato ("IFD*IFOOD.COM
   // AGENCIA DE"): é o que aparece depois na lista de compras do espaço.
-  descricao.value = rotuloParaRegra(item.principal)
+  descricao.value = sugestao.value?.nome ?? rotuloParaRegra(item.principal)
+  descricaoTocada.value = false
   categoria.value = ''
   categoriaTocada.value = false
   divisao.value = 'igual'
@@ -150,6 +153,27 @@ watch([sugestao, () => props.modo], ([s, modo]) => {
   if (categoriaTocada.value || (modo !== 'casal' && modo !== 'pessoal')) return
   categoria.value = s?.categoriaNome ?? ''
 }, { immediate: true })
+
+/*
+ * O nome que a pessoa deu ao estabelecimento ("Frigo Life") vem no lugar do que
+ * o app deduz — também quando as regras chegam depois de o diálogo abrir.
+ */
+watch(sugestao, (s) => {
+  if (descricaoTocada.value || !props.item) return
+  descricao.value = s?.nome ?? rotuloParaRegra(props.item.principal)
+}, { immediate: true })
+
+/** A descrição vai virar o nome do estabelecimento nas próximas (ou deixar de ser). */
+const avisoDoNome = computed(() => {
+  const item = props.item
+  if (!item || item.sentido !== 'saida' || !descricaoTocada.value) return null
+  const novo = nomeParaAprender(descricao.value, rotuloParaRegra(item.principal))
+  const atual = sugestao.value?.nome ?? ''
+  if (novo === atual) return null
+  return novo
+    ? `As próximas compras deste estabelecimento chegam como “${novo}”.`
+    : 'As próximas compras deste estabelecimento voltam a chegar com o nome do app.'
+})
 
 /** A categoria preenchida ainda não existe no espaço: Confirmar vai criá-la. */
 const categoriaNova = computed(() => {
@@ -239,6 +263,9 @@ async function salvar() {
                 rotulo: rotuloParaRegra(item.principal),
                 destino: casal ? 'casal' : 'pessoal',
                 categoria: categoria.value.trim() || null,
+                // Só a descrição digitada ensina o nome: sem toque, a regra fica como está
+                // (as regras podem nem ter chegado do banco quando a pessoa confirma).
+                ...(descricaoTocada.value ? { nome: nomeParaAprender(descricao.value, rotuloParaRegra(item.principal)) } : {}),
               }
             : undefined,
         })
@@ -308,7 +335,8 @@ async function salvar() {
 
         <div class="space-y-1.5">
           <Label for="caixa-descricao">Descrição</Label>
-          <Input id="caixa-descricao" v-model="descricao" />
+          <Input id="caixa-descricao" v-model="descricao" @input="descricaoTocada = true" />
+          <p v-if="avisoDoNome" class="text-xs text-muted-foreground">{{ avisoDoNome }}</p>
         </div>
 
         <div class="space-y-1.5">
