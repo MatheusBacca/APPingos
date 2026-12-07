@@ -13,21 +13,26 @@
  * um toque humano (docs/notion-plano-open-finance.md, "Lembrar a escolha por
  * estabelecimento").
  *
+ * O nome de cada regra é o que a pessoa escolheu (`nome`, editável aqui ou
+ * aprendido da descrição digitada ao classificar); sem ele, o que o app deduz
+ * (`rotulo`). As próximas compras do estabelecimento chegam com esse nome.
+ *
  * Tudo aqui é da pessoa logada (RLS `user_id = auth.uid()`).
  */
 import { toast } from 'vue-sonner'
-import { SearchIcon, SparklesIcon, Trash2Icon } from '@lucide/vue'
+import { CheckIcon, PencilIcon, SearchIcon, SparklesIcon, Trash2Icon, XIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { mensagemDeErro } from '@/lib/utils'
-import { ROTULO_DESTINO_DA_REGRA, podeSerAutomatica } from '~/lib/auto-tag'
+import { ROTULO_DESTINO_DA_REGRA, limparNomeDaRegra, nomeDeExibicaoDaRegra, podeSerAutomatica } from '~/lib/auto-tag'
 import { reconhecerEstabelecimento } from '~/lib/estabelecimentos'
 import {
   useApagarRegra,
   useAutomatizarRegra,
   useRegrasClassificacao,
+  useRenomearRegra,
 } from '~/composables/useCaixaDeEntrada'
 import type { RegraClassificacao } from '~/composables/useCaixaDeEntrada'
 
@@ -39,6 +44,9 @@ useHead({ title: 'Regras aprendidas · APPingos' })
 const { data: regras, isPending } = useRegrasClassificacao()
 const automatizar = useAutomatizarRegra()
 const apagar = useApagarRegra()
+const renomear = useRenomearRegra()
+
+const nomeDe = (r: RegraClassificacao) => nomeDeExibicaoDaRegra(r)
 
 const busca = ref('')
 
@@ -48,7 +56,7 @@ const filtradas = computed(() => {
   const termo = semAcento(busca.value.trim())
   const lista = regras.value ?? []
   if (!termo) return lista
-  return lista.filter(r => semAcento(`${r.rotulo} ${r.categoria_nome ?? ''} ${r.chave}`).includes(termo))
+  return lista.filter(r => semAcento(`${r.nome ?? ''} ${r.rotulo} ${r.categoria_nome ?? ''} ${r.chave}`).includes(termo))
 })
 
 /** O selo da marca, quando o dicionário a conhece; senão a inicial num círculo neutro. */
@@ -76,8 +84,8 @@ async function alternar(r: RegraClassificacao) {
   try {
     await automatizar.mutateAsync({ id: r.id, automatica: !r.automatica })
     toast.success(r.automatica
-      ? `${r.rotulo} volta a esperar na caixa de entrada.`
-      : `${r.rotulo} vai direto para os seus gastos pessoais.`)
+      ? `${nomeDe(r)} volta a esperar na caixa de entrada.`
+      : `${nomeDe(r)} vai direto para os seus gastos pessoais.`)
   }
   catch (e) {
     toast.error(mensagemDeErro(e, 'Não deu para mudar a regra.'))
@@ -87,10 +95,51 @@ async function alternar(r: RegraClassificacao) {
 async function esquecer(r: RegraClassificacao) {
   try {
     await apagar.mutateAsync(r.id)
-    toast.success(`Regra de ${r.rotulo} esquecida.`)
+    toast.success(`Regra de ${nomeDe(r)} esquecida.`)
   }
   catch (e) {
     toast.error(mensagemDeErro(e, 'Não deu para apagar a regra.'))
+  }
+}
+
+// ---- o nome ---------------------------------------------------------------------
+
+/** A regra cujo nome está sendo editado, e o texto do campo. */
+const editando = ref<string | null>(null)
+const rascunho = ref('')
+const idDoCampo = (r: RegraClassificacao) => `nome-da-regra-${r.id}`
+
+async function comecarAEditar(r: RegraClassificacao) {
+  editando.value = r.id
+  rascunho.value = nomeDe(r)
+  // `autofocus` só vale no carregamento da página; o campo nasce agora.
+  await nextTick()
+  const campo = document.getElementById(idDoCampo(r))
+  if (campo instanceof HTMLInputElement) {
+    campo.focus()
+    campo.select()
+  }
+}
+
+function cancelarEdicao() {
+  editando.value = null
+}
+
+/** Guarda o nome. Igual ao do app (ou vazio) apaga o nome escolhido. */
+async function salvarNome(r: RegraClassificacao) {
+  if (editando.value !== r.id) return
+  const limpo = limparNomeDaRegra(rascunho.value)
+  const novo = !limpo || limpo === r.rotulo.trim() ? '' : limpo
+  editando.value = null
+  if (novo === (r.nome ?? '')) return
+  try {
+    await renomear.mutateAsync({ id: r.id, nome: novo })
+    toast.success(novo
+      ? `As próximas compras de ${r.rotulo} chegam como “${novo}”.`
+      : `${r.rotulo} volta ao nome do app.`)
+  }
+  catch (e) {
+    toast.error(mensagemDeErro(e, 'Não deu para renomear a regra.'))
   }
 }
 </script>
@@ -101,7 +150,8 @@ async function esquecer(r: RegraClassificacao) {
 
     <p class="text-sm text-muted-foreground">
       Cada vez que você classifica uma compra na caixa de entrada, o app lembra a escolha para aquele
-      estabelecimento e a sugere da próxima vez — já preenchida, esperando o seu toque.
+      estabelecimento e a sugere da próxima vez — já preenchida, esperando o seu toque. No lápis, dê ao
+      estabelecimento um nome seu: as próximas compras dele chegam com esse nome.
     </p>
 
     <div v-if="isPending" class="space-y-2">
@@ -148,10 +198,44 @@ async function esquecer(r: RegraClassificacao) {
               v-else
               class="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-muted-foreground"
               aria-hidden="true"
-            >{{ r.rotulo.trim().charAt(0).toUpperCase() || '?' }}</span>
+            >{{ nomeDe(r).trim().charAt(0).toUpperCase() || '?' }}</span>
 
             <div class="min-w-0 flex-1">
-              <p class="truncate text-sm font-medium">{{ r.rotulo }}</p>
+              <form
+                v-if="editando === r.id"
+                class="flex items-center gap-1"
+                @submit.prevent="salvarNome(r)"
+              >
+                <Input
+                  :id="idDoCampo(r)"
+                  v-model="rascunho"
+                  maxlength="80"
+                  class="h-8"
+                  :aria-label="`Nome de ${r.rotulo}`"
+                  :placeholder="r.rotulo"
+                  @keydown.esc.prevent="cancelarEdicao"
+                />
+                <Button type="submit" variant="ghost" size="icon-sm" aria-label="Salvar o nome">
+                  <CheckIcon class="size-4" />
+                </Button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancelar" @click="cancelarEdicao">
+                  <XIcon class="size-4" />
+                </Button>
+              </form>
+              <p v-else class="flex min-w-0 items-center gap-1">
+                <span class="truncate text-sm font-medium">{{ nomeDe(r) }}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  class="size-6 shrink-0 text-muted-foreground"
+                  :aria-label="`Renomear ${nomeDe(r)}`"
+                  :disabled="renomear.isPending.value"
+                  @click="comecarAEditar(r)"
+                >
+                  <PencilIcon class="size-3.5" />
+                </Button>
+              </p>
+              <p v-if="r.nome && editando !== r.id" class="truncate text-xs text-muted-foreground">{{ r.rotulo }}</p>
               <p class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                 <span class="rounded-full px-1.5 py-px font-medium" :class="CLASSE_DESTINO[r.destino]">
                   {{ ROTULO_DESTINO_DA_REGRA[r.destino] }}
@@ -172,7 +256,7 @@ async function esquecer(r: RegraClassificacao) {
                 type="button"
                 role="switch"
                 :aria-checked="r.automatica"
-                :aria-label="`Classificar ${r.rotulo} sozinha`"
+                :aria-label="`Classificar ${nomeDe(r)} sozinha`"
                 :disabled="!podeAlternar(r) || automatizar.isPending.value"
                 class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
                 :class="r.automatica ? 'bg-primary' : 'bg-input'"
@@ -189,7 +273,7 @@ async function esquecer(r: RegraClassificacao) {
             <Button
               variant="ghost"
               size="icon-sm"
-              :aria-label="`Esquecer a regra de ${r.rotulo}`"
+              :aria-label="`Esquecer a regra de ${nomeDe(r)}`"
               :disabled="apagar.isPending.value"
               @click="esquecer(r)"
             >

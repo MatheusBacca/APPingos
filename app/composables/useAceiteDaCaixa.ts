@@ -71,7 +71,7 @@ export function useAceiteDaCaixa() {
       tipo: 'compra',
       transacao: item.principal.id,
       space: espaco.id,
-      descricao: rotuloParaRegra(item.principal),
+      descricao: s.nome ?? rotuloParaRegra(item.principal),
       plano: item.plano,
       participantes,
       categoria: s.categoriaNome,
@@ -132,7 +132,7 @@ export function useAceiteDaCaixa() {
       const foto = await fotografar(aprendizado(item, s, s.destino, s.categoriaNome)?.chave)
       const compra = await lancar(item, s)
       const onde = s.destino === 'casal' ? (espacoCasal.value?.nome ?? 'casal') : 'pessoal'
-      toast.success(`${rotuloParaRegra(item.principal)} → ${onde} · ${s.categoriaNome}`, {
+      toast.success(`${s.nome ?? rotuloParaRegra(item.principal)} → ${onde} · ${s.categoriaNome}`, {
         duration: DURACAO_COM_DESFAZER,
         action: compra
           ? {
@@ -190,7 +190,7 @@ export function useAceiteDaCaixa() {
     try {
       const foto = await fotografar(aprendizado(item, s, 'ignorar', null)?.chave)
       await classificar.mutateAsync({ tipo: 'ignorar', transacoes: ids, aprender: aprendizado(item, s, 'ignorar', null) })
-      toast.success(`${rotuloParaRegra(item.principal)} ignorada.`, {
+      toast.success(`${s?.nome ?? rotuloParaRegra(item.principal)} ignorada.`, {
         duration: DURACAO_COM_DESFAZER,
         action: {
           label: 'Desfazer',

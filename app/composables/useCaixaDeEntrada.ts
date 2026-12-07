@@ -5,6 +5,7 @@ import { nomeDeExibicao } from '~/types/database.types'
 import type { Participante } from '~/types/orcamento'
 import type { CompraCandidata, TransacaoDaCaixa } from '~/lib/caixa-de-entrada'
 import type { PlanoDaCompra } from '~/lib/importacao-bancaria'
+import { limparNomeDaRegra } from '~/lib/auto-tag'
 import type { DestinoDaRegra, RegraAprendida } from '~/lib/auto-tag'
 import { somarDias, somarMeses } from '~/lib/datas'
 import { JANELA_JA_LANCEI_DIAS } from '~/lib/caixa-de-entrada'
@@ -335,6 +336,11 @@ export interface Aprendizado {
   rotulo: string
   destino: DestinoDaRegra
   categoria: string | null
+  /**
+   * O nome escolhido para o estabelecimento (`nomeParaAprender`): texto grava,
+   * vazio apaga, ausente não mexe no que a regra já tem.
+   */
+  nome?: string
 }
 
 export type Classificacao = (
@@ -432,6 +438,7 @@ export function useClassificar() {
             p_rotulo: c.aprender.rotulo,
             p_destino: c.aprender.destino,
             ...(c.aprender.categoria ? { p_categoria_nome: c.aprender.categoria } : {}),
+            ...(c.aprender.nome !== undefined ? { p_nome: c.aprender.nome } : {}),
           })
           if (error) throw error
         }
@@ -475,7 +482,7 @@ export function useRegrasClassificacao() {
     queryFn: async (): Promise<RegraClassificacao[]> => {
       const { data, error } = await supabase
         .from('regra_classificacao')
-        .select('id, chave, rotulo, destino, categoria_nome, vezes, automatica, ultima_vez')
+        .select('id, chave, rotulo, nome, destino, categoria_nome, vezes, automatica, ultima_vez')
         .order('ultima_vez', { ascending: false })
         .limit(1000)
 
@@ -493,6 +500,25 @@ export function useAutomatizarRegra() {
   return useMutation({
     mutationFn: async ({ id, automatica }: { id: string, automatica: boolean }) => {
       const { error } = await supabase.from('regra_classificacao').update({ automatica }).eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [CHAVE] }),
+  })
+}
+
+/**
+ * Dar (ou tirar) o nome de um estabelecimento na tela de regras. Vazio volta ao
+ * nome que o app deduz. Vale para as próximas compras; as já lançadas ficam
+ * com o nome que tinham.
+ */
+export function useRenomearRegra() {
+  const supabase = useSupabaseClient()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ id, nome }: { id: string, nome: string }) => {
+      const limpo = limparNomeDaRegra(nome)
+      const { error } = await supabase.from('regra_classificacao').update({ nome: limpo || null }).eq('id', id)
       if (error) throw error
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [CHAVE] }),

@@ -39,7 +39,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ escolher: [modo: ModoClassificacao], aceitar: [], ignorar: [] }>()
 
-const titulo = computed(() => props.pessoas || rotuloParaRegra(props.item.principal))
+const titulo = computed(() => props.pessoas || props.sugestao?.nome || rotuloParaRegra(props.item.principal))
 const valor = computed(() => valorDoItem(props.item))
 const categoriaDoBanco = computed(() => rotuloDaCategoriaNaCaixa(props.item.principal.categoria_pluggy))
 
