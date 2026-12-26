@@ -121,7 +121,7 @@ const { data: serie, isFetching: buscandoSerie } = useSerieMensal(competencia, J
 const { data: seriePessoal } = useSerieMensal(competencia, JANELA, gavetaPessoal)
 
 const gastoDoEspaco = computed(() => totalDoMes(compras.value ?? []))
-const bolso = computed(() => meuBolso(compras.value ?? [], pessoais.value ?? [], usuarioId.value))
+const bolso = computed(() => conta.meuGasto.value.gasto)
 
 const pessoalPorMes = computed(() => new Map((seriePessoal.value ?? []).map(p => [p.competencia, p.total])))
 const totalDoPonto = (mes: string, valor: number) => valor + (pessoalPorMes.value.get(mes) ?? 0)
@@ -201,9 +201,9 @@ const {
   mesDoCasal,
   carregandoContribuicoes,
   aportesDoCasal,
-  comprasPessoais,
-  aportesPessoais,
   comprasDoCasal,
+  meusAportes,
+  conta,
   rendaAtual,
 } = useProjecoesDoMes(competencia)
 
@@ -235,11 +235,10 @@ const arcoDoAnel = computed(() => {
  * compras do mês (pela data da compra) e os aportes nas metas daquela gaveta.
  */
 const lancamentosDaProjecao = computed(() => {
-  const compras = espacoCasal.value ? comprasDoCasal.value : comprasPessoais.value
-  const aportes = espacoCasal.value ? aportesDoCasal.value : aportesPessoais.value
+  if (!espacoCasal.value) return conta.meuGasto.value.itens.map(i => ({ valor: i.peso, data: i.data }))
   return [
-    ...(compras ?? []).map(c => ({ valor: c.valor, data: c.data_compra })),
-    ...(aportes ?? []).map(a => ({ valor: a.valor, data: a.data })),
+    ...(comprasDoCasal.value ?? []).map(c => ({ valor: c.valor, data: c.data_compra })),
+    ...(aportesDoCasal.value ?? []).map(a => ({ valor: a.valor, data: a.data })),
   ]
 })
 
@@ -320,13 +319,8 @@ const caixinhasVisiveis = computed(() =>
  * O investido DO MÊS (não o patrimônio): os aportes nas suas metas pessoais, os
  * seus aportes nas metas do casal e o que você aplicou direto nas caixinhas.
  */
-const investidoNoMes = computed(() => {
-  const pessoais = meuMes.value?.aportes ?? 0
-  const noCasal = (aportesDoCasal.value ?? [])
-    .filter(a => a.user_id === usuarioId.value)
-    .reduce((s, a) => s + a.valor, 0)
-  return pessoais + noCasal + aplicadoNasCaixinhas(caixinhasVisiveis.value, competencia.value, usuarioId.value)
-})
+const investidoNoMes = computed(() =>
+  meusAportes.value + aplicadoNasCaixinhas(caixinhasVisiveis.value, competencia.value, usuarioId.value))
 
 /*
  * O seu saldo nos acertos do mês, em todos os espaços compartilhados — o mesmo

@@ -232,12 +232,7 @@ export function totaisDoPlano(linhas: ReadonlyArray<Pick<LinhaDoPlano, 'tipo' | 
  */
 export interface RealizadoDoMes {
   salario: number | null
-  /**
-   * O que saiu do salário para os espaços compartilhados (a contribuição), como
-   * o "Meu mês" desconta. Entra no "Sai" realizado. Do outro, `null`: a
-   * contribuição dele não passa pelo portão.
-   */
-  contribuicoes?: number | null
+  /** O que é só da pessoa mais a parte dela nas compras divididas — nunca a contribuição. */
   gastos: ReadonlyArray<{ categoria: string | null, valor: number }> | null
   aportes: number | null
 }
@@ -290,17 +285,16 @@ export function compararPlano(linhas: readonly LinhaDoPlano[], real: RealizadoDo
   })
 
   const gastosTotal = real.gastos === null ? null : centavos(real.gastos.reduce((s, g) => s + g.valor, 0))
-  const saiTotal = gastosTotal === null ? null : centavos(gastosTotal + (real.contribuicoes ?? 0))
-  const sobra = real.salario === null || saiTotal === null || real.aportes === null
+  const sobra = real.salario === null || gastosTotal === null || real.aportes === null
     ? null
-    : centavos(real.salario - saiTotal - real.aportes)
+    : centavos(real.salario - gastosTotal - real.aportes)
 
   return {
     linhas: comparadas,
     previsto: totaisDoPlano(linhas),
     realizado: {
       entra: real.salario === null ? null : centavos(real.salario),
-      sai: saiTotal,
+      sai: gastosTotal,
       guardar: real.aportes === null ? null : centavos(real.aportes),
       sobra,
     },

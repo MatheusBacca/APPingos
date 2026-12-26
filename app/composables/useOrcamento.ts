@@ -146,6 +146,68 @@ export async function buscarComprasDoMes(
     .sort((a, b) => b.data_compra.localeCompare(a.data_compra))
 }
 
+export interface ParcelaLida {
+  competencia: string
+  numero: number
+  valor: number
+  compra: Pick<CompraDoMes, 'id' | 'space_id' | 'descricao' | 'data_compra' | 'parcelas' | 'participantes' | 'categoria'>
+}
+
+/** O teto de linhas por resposta do PostgREST. */
+const PAGINA_DO_BANCO = 1000
+/** Ids por consulta: centenas de uuids num `in` passam do tamanho que a URL aceita. */
+const IDS_POR_VEZ = 100
+
+/**
+ * As parcelas de um espaço num intervalo de competências, com a compra de cada
+ * uma. É a leitura da conta do mês (`useContaDoMes`), que precisa de vários meses
+ * de uma vez — e por isso em páginas: cortada em 1000 linhas, a soma sairia menor
+ * sem avisar.
+ */
+export async function buscarParcelas(
+  supabase: ReturnType<typeof useSupabaseClient<Database>>,
+  spaceId: string,
+  de: string,
+  ate: string,
+): Promise<ParcelaLida[]> {
+  const parcelas: Array<{ compra_id: string, competencia: string, numero: number, valor: number }> = []
+  for (let inicio = 0; ; inicio += PAGINA_DO_BANCO) {
+    const { data, error } = await supabase
+      .from('parcela_mensal')
+      .select('compra_id, competencia, numero, valor')
+      .eq('space_id', spaceId)
+      .gte('competencia', de)
+      .lte('competencia', ate)
+      .order('compra_id')
+      .order('numero')
+      .range(inicio, inicio + PAGINA_DO_BANCO - 1)
+    if (error) throw error
+    parcelas.push(...(data ?? []).map(p => ({
+      compra_id: p.compra_id as string,
+      competencia: p.competencia as string,
+      numero: p.numero ?? 1,
+      valor: Number(p.valor ?? 0),
+    })))
+    if ((data ?? []).length < PAGINA_DO_BANCO) break
+  }
+
+  const ids = [...new Set(parcelas.map(p => p.compra_id))]
+  const lotes = Array.from({ length: Math.ceil(ids.length / IDS_POR_VEZ) }, (_, i) =>
+    ids.slice(i * IDS_POR_VEZ, (i + 1) * IDS_POR_VEZ))
+  const respostas = await Promise.all(lotes.map(lote => supabase.from('compra').select(SELECT_COMPRA).in('id', lote)))
+
+  const compras = new Map<string, ParcelaLida['compra']>()
+  for (const { data, error } of respostas) {
+    if (error) throw error
+    for (const c of (data ?? []) as unknown as Array<ParcelaLida['compra']>) compras.set(c.id, c)
+  }
+
+  return parcelas.flatMap((p) => {
+    const compra = compras.get(p.compra_id)
+    return compra ? [{ competencia: p.competencia, numero: p.numero, valor: p.valor, compra }] : []
+  })
+}
+
 export interface PontoMensal {
   competencia: string
   total: number

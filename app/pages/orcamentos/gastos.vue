@@ -10,9 +10,10 @@ import { formatarPercentual } from '@/lib/dinheiro'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { ehAdmin } from '~/types/database.types'
 import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
-import { fracaoDe, gastoPorCategoria, meuBolso, parteDe, totalDoMes } from '~/types/orcamento'
+import { fracaoDe, gastoPorCategoria, parteDe, totalDoMes } from '~/types/orcamento'
 import type { CompraDoMes } from '~/types/orcamento'
 import type { Barra } from '~/components/GraficoBarras.vue'
+import { useContaDoMes } from '~/composables/useContaDoMes'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
 import { useMembros } from '~/composables/useMembros'
 import { useComprasDoMes, useSerieMensal, useSerieSemanal, useCategorias, useRemoverCompra } from '~/composables/useOrcamento'
@@ -102,7 +103,7 @@ const situacao = computed(() => {
  * Duas leituras que NÃO se somam, e é esse o ponto.
  *
  * "Gasto do espaço" é o que existe desde sempre: o que o casal comprou no mês,
- * rateável, e a única coisa que o acerto do mês enxerga. "Meu bolso" é a sua
+ * rateável, e a única coisa que o acerto do mês enxerga. "Meu mês" é a sua
  * parte disso mais o que é só seu. Um total único misturando as duas coisas
  * seria um número que não responde pergunta nenhuma — metade dele é dívida da
  * outra pessoa.
@@ -111,9 +112,12 @@ const total = computed(() => totalDoMes(compras.value ?? []))
 
 const comprasPessoais = computed(() => pessoais.value ?? [])
 
-const bolso = computed(() =>
-  meuBolso(compras.value ?? [], comprasPessoais.value, usuarioId.value),
-)
+/*
+ * O MESMO "Meu mês" do painel e do Planejamento (`useContaDoMes`): a sua parte em
+ * todos os espaços, os gastos pessoais e o que ainda espera destino na caixa. Já
+ * foi uma soma só do espaço aberto, e o número mudava conforme o espaço.
+ */
+const { meuGasto } = useContaDoMes(competencia)
 
 /**
  * As duas gavetas viram um conjunto só antes de qualquer leitura — dois blocos
@@ -441,8 +445,8 @@ async function onRemover(compra: CompraDoMes) {
             convidar a isso.
           -->
           <div v-if="mostrandoPessoais" class="border-l pl-4 text-right">
-            <p class="text-xs text-muted-foreground">Meu bolso</p>
-            <p class="text-lg font-semibold">{{ dinheiro(bolso) }}</p>
+            <p class="text-xs text-muted-foreground">Meu mês</p>
+            <p class="text-lg font-semibold">{{ dinheiro(meuGasto.gasto) }}</p>
           </div>
         </div>
       </div>
@@ -457,8 +461,8 @@ async function onRemover(compra: CompraDoMes) {
 
     <p v-if="mostrandoPessoais" class="-mt-3 text-xs text-muted-foreground">
       <strong>Gasto do espaço</strong> é o que vocês compraram juntos, e é o que o acerto do mês
-      usa. <strong>Meu bolso</strong> é a sua parte disso mais os seus gastos pessoais — que só
-      você vê.
+      usa. <strong>Meu mês</strong> é a sua parte em todos os espaços mais os seus gastos pessoais — que só
+      você vê<template v-if="meuGasto.naCaixa">, contando {{ dinheiro(meuGasto.naCaixa) }} que ainda esperam destino na caixa de entrada</template>.
     </p>
 
     <p v-if="situacao === 'futuro'" class="text-sm text-muted-foreground">

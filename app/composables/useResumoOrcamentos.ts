@@ -26,9 +26,11 @@
  */
 import { hojeIso, nomeDoMes, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { formatarDinheiro } from '@/lib/dinheiro'
-import { saldoDoMes, totalDoMes } from '~/types/orcamento'
+import { saldoDoMes } from '~/types/orcamento'
+import type { ContaDoMes } from '~/lib/conta-do-mes'
 import type { CompraDoMes } from '~/types/orcamento'
 import type { LinhaResumo, UsarResumo } from '~/types/resumo'
+import { useContaDoMes } from '~/composables/useContaDoMes'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
 import { useMembros } from '~/composables/useMembros'
 import { useComprasDoMes, useAcertos } from '~/composables/useOrcamento'
@@ -91,22 +93,22 @@ export function linhaDoMes(
 }
 
 /**
- * O que saiu do seu bolso e não é de ninguém mais, no mês corrente.
+ * Quanto você gastou no mês corrente — o "Meu mês" do painel e do Planejamento
+ * (`useContaDoMes`), e não só a gaveta pessoal: três números diferentes para "o meu
+ * mês" em três lugares seriam três dúvidas.
  *
- * Sem tom: gasto pessoal não é dívida a favor nem contra — não há a quem dever.
- * Vermelho aqui daria a entender uma cobrança que não existe.
+ * Sem tom: gasto não é dívida a favor nem contra — não há a quem dever.
  */
-export function linhaPessoais(competencia: string, pessoais: CompraDoMes[]): LinhaResumo | null {
-  const total = totalDoMes(pessoais)
-  if (total < QUITADO) return null
+export function linhaDoMeuMes(conta: Pick<ContaDoMes, 'competencia' | 'gasto'>): LinhaResumo | null {
+  if (conta.gasto < QUITADO) return null
 
   return {
-    chave: `orcamento-pessoais-${competencia}`,
-    rotulo: 'Pessoais',
-    nota: nomeDoMes(competencia),
-    valor: formatarDinheiro(total),
+    chave: `orcamento-meu-mes-${conta.competencia}`,
+    rotulo: 'Meu mês',
+    nota: nomeDoMes(conta.competencia),
+    valor: formatarDinheiro(conta.gasto),
     dinheiro: true,
-    valorDescrito: 'gastos só seus',
+    valorDescrito: 'o que você gastou até agora',
     tom: 'neutro',
   }
 }
@@ -140,10 +142,9 @@ export const useResumoOrcamentos: UsarResumo = () => {
 
   /*
    * O painel acompanha a escolha feita na tela de Orçamentos: quem desligou o
-   * alternador lá não quer os pessoais somando aqui. `espacoVisivel` é `null`
-   * nesse caso, e a consulta não dispara.
+   * alternador lá não quer os gastos pessoais aparecendo aqui.
    */
-  const { espacoVisivel } = useGastosPessoais()
+  const { ligado } = useGastosPessoais()
 
   /*
    * O mês é fixado na montagem em vez de recalculado a cada leitura: o painel
@@ -168,12 +169,11 @@ export const useResumoOrcamentos: UsarResumo = () => {
   const { data: comprasB } = useComprasDoMes(computed(() => meses.value[1].competencia))
 
   /*
-   * Só o mês corrente, e não os dois: o painel cabe em três linhas, e "quanto
-   * eu já gastei este mês" é a pergunta que o pessoal responde. O mês fechado
-   * pessoal não cobra nada de ninguém — não há acerto pendente a lembrar.
+   * Só o mês corrente, e não os dois: o painel cabe em três linhas, e "quanto eu já
+   * gastei este mês" é a pergunta que esta linha responde.
    */
   const corrente = primeiroDoMes(hoje)
-  const { data: comprasPessoais } = useComprasDoMes(corrente, espacoVisivel)
+  const { meuGasto } = useContaDoMes(corrente)
 
   // Só num espaço de casal: cartão "do casal" nunca aponta para o pessoal.
   const store = useSpaceStore()
@@ -187,7 +187,7 @@ export const useResumoOrcamentos: UsarResumo = () => {
     return [
       linhaDoMes(meses.value[0], comprasA.value ?? [], ids, eu),
       linhaDoMes(meses.value[1], comprasB.value ?? [], ids, eu),
-      linhaPessoais(corrente, comprasPessoais.value ?? []),
+      ligado.value ? linhaDoMeuMes(meuGasto.value) : null,
       linhaAClassificar(corrente, aClassificar.value ?? []),
     ].filter((linha): linha is LinhaResumo => linha !== null)
   })

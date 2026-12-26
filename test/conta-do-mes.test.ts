@@ -1,0 +1,375 @@
+/**
+ * A conta única do mês. Tudo o que a tela, o Planejamento, Chico Moedas e o aviso
+ * do servidor dizem sobre "quanto" e "como fecha" sai daqui — por isso os casos
+ * que mais enganam (rateio, parcela, estorno, virada de fatura) têm teste próprio.
+ */
+import { describe, expect, it } from 'vitest'
+import {
+  assinaturaDe,
+  contasFixas,
+  criarConta,
+  diaDoItem,
+  itemDaCompra,
+  itensDaCaixaNaConta,
+  parcelaPrevista,
+  pesoNaCaixa,
+  seloDoMes,
+  seloPiorou,
+  simularCompra,
+  sobraDoMes,
+} from '~/lib/conta-do-mes'
+import type { CompraPrevista, ItemDaConta, TransacaoParaConta } from '~/lib/conta-do-mes'
+import { competenciaDaTransacao, normalizarTransacao } from '~/lib/importacao-bancaria'
+import { meuBolso, totalDoMes } from '~/types/orcamento'
+import type { CompraDoMes } from '~/types/orcamento'
+
+const EU = 'eu'
+const ELA = 'ela'
+const CASAL = 'casal'
+const PESSOAL = 'pessoal'
+const HOJE = '2026-12-16'
+const DEZ = '2026-12-01'
+
+let n = 0
+function compra(d: {
+  valor: number, data: string, competencia?: string, espaco?: string, nome?: string,
+  pesos?: Record<string, number>, numero?: number, parcelas?: number, eu?: string
+}): ItemDaConta {
+  const espaco = d.espaco ?? CASAL
+  const pesos = d.pesos ?? (espaco === PESSOAL ? { [EU]: 1 } : { [EU]: 1, [ELA]: 1 })
+  return itemDaCompra(
+    {
+      id: `c${++n}`,
+      space_id: espaco,
+      descricao: d.nome ?? `Compra ${n}`,
+      data_compra: d.data,
+      parcelas: d.parcelas ?? 1,
+      participantes: Object.entries(pesos).map(([user_id, peso]) => ({ user_id, peso })),
+    },
+    { competencia: d.competencia ?? `${d.data.slice(0, 7)}-01`, numero: d.numero ?? 1, valor: d.valor },
+    d.eu ?? EU,
+    PESSOAL,
+  )
+}
+
+function transacao(d: Partial<TransacaoParaConta> & { valor: number, data?: string }): TransacaoParaConta {
+  const data = d.data ?? '2026-12-10'
+  return {
+    id: `t${++n}`,
+    descricao: 'LOJA QUALQUER',
+    sentido: 'saida',
+    competencia: `${data.slice(0, 7)}-01`,
+    destino: null,
+    motivo_exclusao: null,
+    parcela_numero: null,
+    parcelas_total: null,
+    chave_compra: null,
+    conta: { tipo: 'cartao' },
+    ...d,
+    data,
+  }
+}
+
+const meu = (itens: ItemDaConta[], extra = {}) => criarConta({ itens, hoje: HOJE, ...extra }, { tipo: 'meu' })
+const casal = (itens: ItemDaConta[], extra = {}) => criarConta({ itens, hoje: HOJE, ...extra }, { tipo: 'casal', spaceId: CASAL })
+
+describe('o que entra em cada visão', () => {
+  it('compra dividida: a minha parte no meu mês, o valor cheio no casal', () => {
+    const itens = [compra({ valor: 300, data: '2026-12-05', pesos: { [EU]: 1, [ELA]: 2 } })]
+    expect(meu(itens).mes(DEZ).gasto).toBe(100)
+    expect(casal(itens).mes(DEZ).gasto).toBe(300)
+  })
+
+  it('o pessoal é inteiro meu e nunca aparece no casal', () => {
+    const itens = [compra({ valor: 80, data: '2026-12-05', espaco: PESSOAL })]
+    expect(meu(itens).mes(DEZ).gasto).toBe(80)
+    expect(casal(itens).mes(DEZ).gasto).toBe(0)
+  })
+
+  it('compra do casal em que não participo não pesa no meu mês', () => {
+    const itens = [compra({ valor: 80, data: '2026-12-05', pesos: { [ELA]: 1 } })]
+    expect(meu(itens).mes(DEZ)).toMatchObject({ gasto: 0, itens: [] })
+  })
+
+  it('soma a minha parte em todos os espaços, e não só no do casal', () => {
+    const itens = [
+      compra({ valor: 100, data: '2026-12-05' }),
+      compra({ valor: 90, data: '2026-12-05', espaco: 'familia', pesos: { [EU]: 1, a: 1, b: 1 } }),
+    ]
+    expect(meu(itens).mes(DEZ).gasto).toBe(80)
+    expect(casal(itens).mes(DEZ).gasto).toBe(100)
+  })
+
+  it('o casal dá o mesmo número para os dois, e as minhas partes somam o total', () => {
+    const compras = [{ valor: 99.99, pesos: { [EU]: 1, [ELA]: 2 } }, { valor: 1500, pesos: { [EU]: 500, [ELA]: 1000 } }]
+    const de = (eu: string) => compras.map(c => compra({ ...c, data: '2026-12-05', eu }))
+    expect(casal(de(EU)).mes(DEZ).projecao).toBe(casal(de(ELA)).mes(DEZ).projecao)
+    expect(meu(de(EU)).mes(DEZ).gasto + meu(de(ELA)).mes(DEZ).gasto).toBeCloseTo(1599.99, 2)
+  })
+})
+
+describe('a mesma conta das telas que já existiam', () => {
+  it('bate com meuBolso e totalDoMes, centavo a centavo', () => {
+    const linhas = [
+      { valor: 100.01, pesos: { [EU]: 1, [ELA]: 2 } },
+      { valor: 33.33, pesos: { [EU]: 1, [ELA]: 1 } },
+      { valor: 0.05, pesos: { [EU]: 1, [ELA]: 2 } },
+    ]
+    const comoCompra = (valor: number, pesos: Record<string, number>, space_id: string): CompraDoMes => ({
+      id: 'x', space_id, descricao: 'x', valor_total: valor, data_compra: '2026-12-05', competencia_inicial: DEZ,
+      parcelas: 1, pago_por: EU, registrado_por: EU, categoria: null, numero: 1, valor,
+      participantes: Object.entries(pesos).map(([user_id, peso]) => ({ user_id, peso, informado_como: 'percentual' as const })),
+    })
+    const itens = [
+      ...linhas.map(l => compra({ ...l, data: '2026-12-05' })),
+      compra({ valor: 12.34, data: '2026-12-05', espaco: PESSOAL }),
+    ]
+    const doCasal = linhas.map(l => comoCompra(l.valor, l.pesos, CASAL))
+    const pessoais = [comoCompra(12.34, { [EU]: 1 }, PESSOAL)]
+
+    expect(meu(itens).mes(DEZ).gasto).toBe(meuBolso(doCasal, pessoais, EU))
+    expect(casal(itens).mes(DEZ).gasto).toBe(totalDoMes(doCasal))
+  })
+})
+
+describe('a caixa de entrada', () => {
+  const caixa = (ts: TransacaoParaConta[]) => itensDaCaixaNaConta(ts, PESSOAL)
+
+  it('a saída sem destino conta inteira no meu mês, com aviso, e não no casal', () => {
+    const itens = caixa([transacao({ valor: 200 })])
+    expect(meu(itens).mes(DEZ)).toMatchObject({ gasto: 200, naCaixa: 200, quantosNaCaixa: 1 })
+    expect(casal(itens).mes(DEZ).gasto).toBe(0)
+  })
+
+  it('classificada, deixa de contar por aqui — quem conta é a compra', () => {
+    expect(caixa([transacao({ valor: 200, destino: 'compra' })])).toEqual([])
+  })
+
+  it('não é gasto: pagamento de fatura, transferência própria, Pix do acerto, ignorada, aplicação', () => {
+    for (const motivo_exclusao of ['pagamento_fatura', 'transferencia_propria', 'acerto', 'valor_zero']) {
+      expect(pesoNaCaixa(transacao({ valor: 10, motivo_exclusao }))).toBeNull()
+    }
+    expect(pesoNaCaixa(transacao({ valor: 10, destino: 'ignorada' }))).toBeNull()
+    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'APLICACAO RDB' }))).toBeNull()
+    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'Resgate CDB', sentido: 'entrada' }))).toBeNull()
+    expect(pesoNaCaixa(transacao({ valor: 10, categoria_pluggy: 'Investments' }))).toBeNull()
+  })
+
+  it('estorno no cartão desconta; dinheiro que entra na conta corrente é renda, não desconto', () => {
+    expect(pesoNaCaixa(transacao({ valor: 50, sentido: 'entrada' }))).toBe(-50)
+    expect(pesoNaCaixa(transacao({ valor: 50, sentido: 'entrada', conta: { tipo: 'conta' } }))).toBeNull()
+    const itens = caixa([transacao({ valor: 200 }), transacao({ valor: 50, sentido: 'entrada' })])
+    expect(meu(itens).mes(DEZ).gasto).toBe(150)
+  })
+
+  it('as parcelas que o banco ainda não lançou já pesam nos meses à frente', () => {
+    const itens = caixa([
+      transacao({ valor: 100, data: '2026-11-10', parcela_numero: 1, parcelas_total: 4, chave_compra: 'tv' }),
+      transacao({ valor: 100, data: '2026-11-10', competencia: DEZ, parcela_numero: 2, parcelas_total: 4, chave_compra: 'tv' }),
+    ])
+    const porMes = ['2026-11-01', DEZ, '2027-01-01', '2027-02-01', '2027-03-01'].map(m => meu(itens).mes(m).parcelas)
+    expect(porMes).toEqual([100, 100, 100, 100, 0])
+  })
+})
+
+describe('compra em dólar e virada de fatura', () => {
+  it('a compra em dólar pesa em reais, pelo valor que o banco converteu', () => {
+    const t = normalizarTransacao(
+      { id: 'p1', description: 'STEAM', amount: 10, amountInAccountCurrency: 54.32, currencyCode: 'USD', date: '2026-12-10T15:00:00.000Z', type: 'DEBIT' } as never,
+      { id: 'conta', type: 'CREDIT' } as never,
+    )
+    expect(pesoNaCaixa(transacao({ valor: t.valor }))).toBe(54.32)
+  })
+
+  it('a compra depois do fechamento é do mês seguinte, e o dia dela cai no primeiro dia', () => {
+    // Fatura que fecha em 20/12 e vence em 05/01 é dezembro; a compra de 21/12 já é janeiro.
+    const faturas = [{ fechamento: '2026-12-20', vencimento: '2027-01-05' }]
+    expect(competenciaDaTransacao('2026-12-15', null, faturas)).toBe(DEZ)
+    expect(competenciaDaTransacao('2026-12-21', null, faturas)).toBe('2027-01-01')
+
+    const item = compra({ valor: 40, data: '2026-12-21', competencia: '2027-01-01' })
+    expect(casal([item]).mes(DEZ).gasto).toBe(0)
+    expect(casal([item]).mes('2027-01-01').gasto).toBe(40)
+    expect(diaDoItem(item)).toBe('2027-01-01')
+  })
+})
+
+describe('contas fixas', () => {
+  const internet = (meses: string[], valor = 120, dia = '08') =>
+    meses.map(m => compra({ valor, data: `${m}-${dia}`, espaco: PESSOAL, nome: 'Vivo Fibra 12/26' }))
+
+  it('o nome ignora números, acentos e o jeito de pagar', () => {
+    expect(assinaturaDe('PAGTO NETFLIX.COM 08/12')).toBe(assinaturaDe('Netflix com'))
+    expect(assinaturaDe('Condomínio')).toBe('condominio')
+  })
+
+  it('três meses seguidos, uma vez por mês, em dia e valor parecidos', () => {
+    const [fixa] = contasFixas(internet(['2026-09', '2026-10', '2026-11']), [], HOJE)
+    expect(fixa).toMatchObject({ valor: 120, dia: 8, minhaFracao: 1, ajustada: false })
+  })
+
+  it('duas vezes só não bastam, mercado toda semana não é fixo, e a cancelada sai', () => {
+    expect(contasFixas(internet(['2026-10', '2026-11']), [], HOJE)).toEqual([])
+    expect(contasFixas([...internet(['2026-09', '2026-10', '2026-11']), ...internet(['2026-10'], 120, '10')], [], HOJE)).toEqual([])
+    // Só até setembro (com a janela de hoje em março): não veio nem neste mês nem no passado.
+    expect(contasFixas(internet(['2026-12', '2027-01']), [], '2027-03-10')).toEqual([])
+  })
+
+  it('perto do fechamento do cartão, repete pela data e não pela competência', () => {
+    const itens = [
+      compra({ valor: 40, data: '2026-09-28', competencia: '2026-10-01', espaco: PESSOAL, nome: 'Spotify' }),
+      compra({ valor: 40, data: '2026-10-28', competencia: '2026-10-01', espaco: PESSOAL, nome: 'Spotify' }),
+      compra({ valor: 40, data: '2026-11-28', competencia: DEZ, espaco: PESSOAL, nome: 'Spotify' }),
+    ]
+    expect(contasFixas(itens, [], HOJE)).toHaveLength(1)
+    // A de 28/11 já é a de dezembro: não falta.
+    expect(meu(itens).mes(DEZ).fixasQueFaltam).toEqual([])
+  })
+
+  it('a que falta soma na projeção, e deixa de somar quando chega', () => {
+    const antes = internet(['2026-09', '2026-10', '2026-11'])
+    expect(meu(antes).mes(DEZ)).toMatchObject({ gasto: 0, totalFixas: 120, estimativa: 0, projecao: 120 })
+    const depois = [...antes, ...internet(['2026-12'])]
+    expect(meu(depois).mes(DEZ)).toMatchObject({ gasto: 120, totalFixas: 0, projecao: 120 })
+  })
+
+  it('chegou na caixa com o nome do banco: reconhece pelo valor e pelo dia, sem contar duas vezes', () => {
+    const itens = [
+      ...internet(['2026-09', '2026-10', '2026-11']),
+      ...itensDaCaixaNaConta([transacao({ valor: 121.5, data: '2026-12-09', descricao: 'TELEFONICA BRASIL SA' })], PESSOAL),
+    ]
+    expect(meu(itens).mes(DEZ)).toMatchObject({ gasto: 121.5, totalFixas: 0 })
+  })
+
+  it('no casal pesa inteira; no meu mês, a minha parte', () => {
+    const itens = ['2026-09', '2026-10', '2026-11'].map(m => compra({ valor: 200, data: `${m}-05`, nome: 'Luz' }))
+    expect(casal(itens).mes(DEZ).totalFixas).toBe(200)
+    expect(meu(itens).mes(DEZ).totalFixas).toBe(100)
+  })
+
+  it('a pessoa corrige: tira uma detectada, ou declara a que ainda não se repetiu', () => {
+    const itens = internet(['2026-09', '2026-10', '2026-11'])
+    const base = { space_id: PESSOAL, assinatura: 'vivo fibra', descricao: 'Vivo Fibra', valor: null, dia: null }
+    expect(contasFixas(itens, [{ ...base, fixa: false }], HOJE)).toEqual([])
+    const [nova] = contasFixas([], [{ ...base, assinatura: 'academia', descricao: 'Academia', fixa: true, valor: 99.9, dia: 5 }], HOJE)
+    expect(nova).toMatchObject({ valor: 99.9, dia: 5, minhaFracao: 1, ajustada: true })
+  })
+})
+
+describe('a projeção', () => {
+  // R$ 30 por dia durante 90 dias, pessoal: ritmo de R$ 30.
+  const rotina = Array.from({ length: 90 }, (_, i) => {
+    const data = new Date(Date.UTC(2026, 11, 15 - i)).toISOString().slice(0, 10)
+    return compra({ valor: 30, data, espaco: PESSOAL, nome: `Dia ${'abcdefghij'[i % 10]}${'abcdefghij'[Math.floor(i / 10)]}` })
+  })
+
+  it('mês aberto: já gasto + ritmo dos últimos 90 dias × dias que faltam', () => {
+    const c = meu(rotina)
+    expect(c.ritmoDiario).toBe(30)
+    expect(c.mes(DEZ)).toMatchObject({ situacao: 'aberto', gasto: 450, estimativa: 450, projecao: 900 })
+  })
+
+  it('mês à frente: um mês típico inteiro, descontado o que já foi lançado nele', () => {
+    const jan = '2027-01-01'
+    expect(meu(rotina).mes(jan)).toMatchObject({ situacao: 'futuro', gasto: 0, estimativa: 930, projecao: 930 })
+    const adiantada = compra({ valor: 100, data: HOJE, competencia: jan, espaco: PESSOAL })
+    expect(meu([...rotina, adiantada]).mes(jan)).toMatchObject({ gasto: 100, estimativa: 830, projecao: 930 })
+  })
+
+  it('mês fechado: só o que aconteceu', () => {
+    expect(meu(rotina).mes('2026-11-01')).toMatchObject({ situacao: 'fechado', gasto: 900, estimativa: 0, projecao: 900 })
+  })
+
+  it('a parcela que vira o mês pesa em cada um, e não infla o ritmo', () => {
+    const tv = [1, 2, 3].map(numero => ({
+      ...compra({ valor: 500, data: '2026-10-20', espaco: PESSOAL, nome: 'TV', numero, parcelas: 3, competencia: `2026-${10 + numero - 1}-01` }),
+      id: 'tv',
+    }))
+    const c = meu(tv)
+    expect(c.mes(DEZ).parcelas).toBe(500)
+    expect(c.mes('2027-01-01').parcelas).toBe(0)
+    // Só a primeira parcela é decisão recente; as outras são compromisso.
+    expect(c.ritmoDiario).toBe(Math.round((500 / 57) * 100) / 100)
+  })
+
+  it('poucos dias de história não viram rotina', () => {
+    expect(meu([compra({ valor: 900, data: '2026-12-14', espaco: PESSOAL })]).ritmoDiario).toBe(30)
+  })
+
+  it('o que a tela mostra soma o que ela promete', () => {
+    const m = meu([...rotina, ...['09', '10', '11'].map(x => compra({ valor: 33.335, data: `2026-${x}-28`, espaco: PESSOAL, nome: 'Seguro' }))]).mes(DEZ)
+    expect(Math.round((m.gasto + m.totalFixas + m.totalPrevistas + m.estimativa) * 100) / 100).toBe(m.projecao)
+  })
+
+  it('sem planejamento, a régua é a média dos meses fechados que tiveram gasto', () => {
+    const itens = [compra({ valor: 100, data: '2026-10-05', espaco: PESSOAL }), compra({ valor: 300, data: '2026-11-05', espaco: PESSOAL })]
+    expect(meu(itens).media()).toBe(200)
+    expect(meu([]).media()).toBeNull()
+  })
+})
+
+describe('compras previstas', () => {
+  const sofa: CompraPrevista = { id: 'p1', spaceId: CASAL, descricao: 'Sofá', valor: 1000, parcelas: 3, competencia: '2027-01-01', data: null, minhaFracao: 0.5 }
+
+  it('divide as parcelas como o banco: o resto vai na última', () => {
+    expect(['2026-12-01', '2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01'].map(m => parcelaPrevista(sofa, m)))
+      .toEqual([0, 333.33, 333.33, 333.34, 0])
+  })
+
+  it('pesa inteira no casal e só a minha parte no meu mês', () => {
+    expect(casal([], { previstas: [sofa] }).mes('2027-01-01').totalPrevistas).toBe(333.33)
+    expect(meu([], { previstas: [sofa] }).mes('2027-01-01').totalPrevistas).toBe(166.67)
+  })
+
+  it('não é gasto realizado, e some do mês que fechou', () => {
+    expect(casal([], { previstas: [sofa] }).mes('2027-01-01').gasto).toBe(0)
+    const depois = criarConta({ itens: [], previstas: [sofa], hoje: '2027-02-10' }, { tipo: 'casal', spaceId: CASAL })
+    expect(depois.mes('2027-01-01').projecao).toBe(0)
+  })
+
+  it('a compra planejada que aconteceu não vira ritmo do dia a dia', () => {
+    const tv = compra({ valor: 3000, data: '2026-12-10', espaco: PESSOAL })
+    expect(meu([tv]).ritmoDiario).toBe(100)
+    expect(meu([tv], { foraDoRitmo: new Set([tv.id]) }).ritmoDiario).toBe(0)
+  })
+})
+
+describe('simular', () => {
+  const itens = [compra({ valor: 800, data: '2026-11-05', competencia: '2027-01-01', espaco: PESSOAL, numero: 3, parcelas: 3 })]
+  const meses = ['2027-01-01', '2027-02-01']
+
+  it('diz em que mês cabe e quanto passa onde não cabe', () => {
+    expect(simularCompra(meu(itens), meses, { valor: 500, parcelas: 1, fracao: 1 }, 1000)).toEqual([
+      { competencia: '2027-01-01', cabe: false, excesso: 300 },
+      { competencia: '2027-02-01', cabe: true, excesso: 0 },
+    ])
+  })
+
+  it('parcelada, vale o mês mais apertado que ela toca; do casal, só a minha parte', () => {
+    expect(simularCompra(meu(itens), ['2026-12-01'], { valor: 500, parcelas: 2, fracao: 1 }, 1000)[0]).toMatchObject({ cabe: false, excesso: 50 })
+    expect(simularCompra(meu(itens), ['2026-12-01'], { valor: 500, parcelas: 2, fracao: 0.5 }, 1000)[0]?.cabe).toBe(true)
+  })
+
+  it('sem régua não inventa resposta', () => {
+    expect(simularCompra(meu(itens), meses, { valor: 1, parcelas: 1, fracao: 1 }, null)).toEqual([])
+  })
+})
+
+describe('selo e sobra', () => {
+  it('bem até a referência, atenção até 10% acima, mal depois', () => {
+    expect([1000, 1000.01, 1100, 1100.01].map(v => seloDoMes(v, 1000))).toEqual(['bem', 'atencao', 'atencao', 'mal'])
+    expect(seloDoMes(10, null)).toBeNull()
+    expect(seloDoMes(10, 0)).toBeNull()
+  })
+
+  it('só piora quando fica mais grave', () => {
+    expect(seloPiorou('bem', 'atencao')).toBe(true)
+    expect(seloPiorou('mal', 'atencao')).toBe(false)
+    expect(seloPiorou(null, 'mal')).toBe(false)
+  })
+
+  it('a sobra desconta os aportes; sem salário não se inventa', () => {
+    expect(sobraDoMes(5000, 3000, 500)).toBe(1500)
+    expect(sobraDoMes(null, 3000, 500)).toBeNull()
+  })
+})

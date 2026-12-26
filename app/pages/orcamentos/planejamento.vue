@@ -6,9 +6,10 @@
  * a pergunta de antes: quanto o mês TEM, e quanto ainda sobra dele. Duas
  * projeções, e elas não se somam:
  *
- *   - **Meu mês** — salário − contribuição − gastos pessoais − aportes em metas
- *     pessoais. Só quem olha vê, porque usa o salário de quem olha (e só o dele:
- *     a projeção de uma pessoa nunca lê a renda da outra).
+ *   - **Meu mês** — salário − o que gastei (o que é só meu mais a minha parte real
+ *     nas compras divididas) − aportes em metas. Só quem olha vê, porque usa o
+ *     salário de quem olha (e só o dele: a projeção de uma pessoa nunca lê a renda
+ *     da outra). O gasto é o da conta única, `~/lib/conta-do-mes`.
  *   - **Mês do casal** — valor central − parcelas do mês − aportes em metas do
  *     casal. Só existe num espaço compartilhado.
  *   - **Mês de <outro>** — o planejamento ATIVO do outro membro contra o mês dele,
@@ -43,8 +44,10 @@ import { useMeusCompartilhamentos } from '~/composables/useRenda'
 import { useConcessoesDoEspaco, useGastosDoMesDe, useOutrosMembros, useSalarioDe } from '~/composables/useFinancasCompartilhadas'
 import { usePlanejamentosDe } from '~/composables/usePlanejamentos'
 import { useUsuarioId } from '~/composables/useUsuarioId'
+import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { rotuloDoEscopo, type EscopoFinancas, type Plano, type RealizadoDoMes, type VersaoDoPlano } from '~/lib/financas-compartilhadas'
 import { somaDosAportes } from '~/types/meta'
+import { parteDe } from '~/types/orcamento'
 import { useSpaceStore } from '~/stores/space'
 
 // Tela de dado: ocupa a largura inteira no computador (ver layouts/default.vue).
@@ -52,6 +55,7 @@ definePageMeta({ larguraAmpla: true })
 
 useHead({ title: 'Planejamento · Orçamentos · APPingos' })
 
+const { dinheiro } = useValoresOcultos()
 const store = useSpaceStore()
 const { data: membros } = useMembros()
 
@@ -67,12 +71,15 @@ const {
   salario,
   contribuicoesEmReais,
   meuMes,
+  meusAportes,
+  sobraPrevista,
+  conta,
   carregandoMeuMes,
   contribuicoes,
   carregandoContribuicoes,
   mesDoCasal,
-  comprasPessoais,
-  aportesPessoais,
+  comprasDoCasal,
+  aportesDoCasal,
 } = useProjecoesDoMes(competencia)
 
 const compartilhamentos = useMeusCompartilhamentos()
@@ -90,9 +97,8 @@ const meuPlanoAtivo = computed(() => meusPlanos.value?.find(p => p.ativo) ?? nul
 
 const meuRealizado = computed<RealizadoDoMes>(() => ({
   salario: salario.value,
-  contribuicoes: contribuicoesEmReais.value.reduce((t, c) => t + (c.valor ?? 0), 0),
-  gastos: (comprasPessoais.value ?? []).map(c => ({ categoria: c.categoria?.nome ?? null, valor: c.valor })),
-  aportes: somaDosAportes(aportesPessoais.value),
+  gastos: conta.meuGasto.value.itens.map(i => ({ categoria: i.categoria, valor: i.peso })),
+  aportes: meusAportes.value,
 }))
 
 const outros = useOutrosMembros()
@@ -108,11 +114,26 @@ const planoAtivoDoOutro = computed(() => planosDoOutro.value?.find(p => p.ativo)
 const salarioDoOutro = useSalarioDe(outroId, competencia, () => abriu('salario'))
 const gastosDoOutro = useGastosDoMesDe(outroId, competencia, () => abriu('gastos'))
 
-const realizadoDoOutro = computed<RealizadoDoMes>(() => ({
-  salario: abriu('salario') ? salarioDoOutro.data.value ?? null : null,
-  gastos: abriu('gastos') ? gastosDoOutro.data.value?.gastos ?? null : null,
-  aportes: abriu('gastos') ? gastosDoOutro.data.value?.aportes ?? null : null,
-}))
+/*
+ * A mesma régua do meu mês: o que é só da pessoa mais a parte real dela nas compras
+ * do espaço (que eu já vejo). A caixa de entrada dela fica de fora — é só dela.
+ */
+const realizadoDoOutro = computed<RealizadoDoMes>(() => {
+  const pessoais = abriu('gastos') ? gastosDoOutro.data.value ?? null : null
+  const id = outroId.value
+  return {
+    salario: abriu('salario') ? salarioDoOutro.data.value ?? null : null,
+    gastos: pessoais && id
+      ? [
+          ...pessoais.gastos,
+          ...(comprasDoCasal.value ?? []).map(c => ({ categoria: c.categoria?.nome ?? null, valor: parteDe(c.participantes, id, c.valor) })),
+        ]
+      : null,
+    aportes: pessoais && id
+      ? pessoais.aportes + somaDosAportes((aportesDoCasal.value ?? []).filter(a => a.user_id === id))
+      : null,
+  }
+})
 
 /** O que falta para o realizado do outro ficar completo — dito com o nome da categoria. */
 const naoAbertosDoOutro = computed(() =>
@@ -140,7 +161,7 @@ function revisar(item: { plano: Plano, sugestao: VersaoDoPlano }) {
 /** Sugestões de categoria: as do mês e as que os planos já usam. */
 const categorias = computed(() => {
   const todas = [
-    ...(comprasPessoais.value ?? []).map(c => c.categoria?.nome),
+    ...conta.meuGasto.value.itens.map(i => i.categoria),
     ...(gastosDoOutro.data.value?.gastos ?? []).map(g => g.categoria),
     ...[...(meusPlanos.value ?? []), ...(planosDoOutro.value ?? [])].flatMap(p => p.linhas.map(l => l.categoria)),
   ].filter((c): c is string => !!c)
@@ -172,15 +193,23 @@ const linhasDoMeuMes = computed<LinhaDaProjecao[]>(() => {
       sentido: 'entra',
       detalhe: `${descreverRecebimento(r.recebimento_tipo, r.recebimento_dia)} — ${formatarDia(dataDoSalario.value!)}`,
     },
-    ...contribuicoesEmReais.value
-      .filter(c => c.valor !== null)
-      .map(c => ({
-        rotulo: `Contribuição a ${nomeDoEspaco(c.space_id)}`,
-        valor: c.valor!,
-        sentido: 'sai' as const,
-      })),
   ]
 })
+
+/**
+ * A contribuição é o combinado; a minha parte real, o que aconteceu. Ela não é
+ * descontada do meu mês, então a diferença é dita aqui — por espaço.
+ */
+const combinadoComOsEspacos = computed(() =>
+  contribuicoesEmReais.value
+    .filter(c => c.valor !== null)
+    .map((c) => {
+      const real = conta.meuGasto.value.itens
+        .filter(i => i.origem === 'compra' && i.spaceId === c.space_id)
+        .reduce((s, i) => s + i.peso, 0)
+      return { id: c.space_id, nome: nomeDoEspaco(c.space_id), combinado: c.valor!, real }
+    }),
+)
 
 // ---- O casal --------------------------------------------------------------------
 
@@ -269,13 +298,26 @@ const situacao = computed(() => {
       <ProjecaoCartao
         v-else-if="meuMes"
         titulo="Meu mês"
-        subtitulo="Seu salário menos o que vai para os espaços compartilhados, seus gastos pessoais e o que você guarda nas suas metas. Só você vê."
+        subtitulo="Seu salário menos o que você gastou (o que é só seu mais a sua parte nas compras divididas) e o que guardou em metas. Só você vê."
         :projecao="meuMes"
         :linhas="linhasDoMeuMes"
         rotulo-planejado="Para o seu mês"
-        rotulo-gastos="Gastos pessoais"
-        rotulo-aportes="Guardado nas suas metas"
+        rotulo-gastos="Gasto do mês"
+        rotulo-aportes="Guardado em metas"
       >
+        <div class="space-y-1 text-xs text-muted-foreground">
+          <p v-if="conta.meuGasto.value.naCaixa">
+            {{ dinheiro(conta.meuGasto.value.naCaixa) }} ainda esperam destino na
+            <NuxtLink to="/orcamentos/open-finance/caixa" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink>
+            e contam inteiros até você classificar.
+          </p>
+          <p v-if="situacao !== 'fechado' && sobraPrevista !== null">
+            No ritmo de hoje o mês fecha em {{ dinheiro(conta.meuGasto.value.projecao) }}, com sobra de {{ dinheiro(sobraPrevista) }}.
+          </p>
+          <p v-for="c in combinadoComOsEspacos" :key="c.id">
+            {{ c.nome }}: você combinou {{ dinheiro(c.combinado) }}, e a sua parte até agora é {{ dinheiro(c.real) }}.
+          </p>
+        </div>
         <SalarioDoMes
           v-if="dataDoSalario"
           :competencia="competencia"

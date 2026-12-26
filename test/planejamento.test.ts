@@ -64,43 +64,26 @@ describe('recebimentoValido', () => {
 })
 
 describe('projecaoPessoal', () => {
-  it('salário − contribuição − gastos pessoais − aportes', () => {
-    const p = projecaoPessoal({
-      salario: 5000,
-      contribuicoes: [1500],
-      gastosPessoais: 820.5,
-      aportesPessoais: 300,
-    })
-    expect(p).toMatchObject({
-      salario: 5000,
-      contribuicao: 1500,
-      planejado: 3500,
-      realizado: 1120.5,
-      sobra: 2379.5,
-    })
-    expect(p!.uso).toBeCloseTo(1120.5 / 3500)
-  })
-
-  it('soma as contribuições de mais de um espaço e ignora as sem base', () => {
-    const p = projecaoPessoal({ salario: 5000, contribuicoes: [1000, 500, null], gastosPessoais: 0, aportesPessoais: 0 })
-    expect(p?.contribuicao).toBe(1500)
-    expect(p?.planejado).toBe(3500)
+  it('salário − gasto do meu mês − aportes, sem descontar a contribuição', () => {
+    const p = projecaoPessoal({ salario: 5000, gasto: 820.5, aportes: 300 })
+    expect(p).toMatchObject({ salario: 5000, planejado: 5000, realizado: 1120.5, sobra: 3879.5 })
+    expect(p!.uso).toBeCloseTo(1120.5 / 5000)
   })
 
   it('resgate devolve dinheiro ao mês', () => {
-    const p = projecaoPessoal({ salario: 1000, contribuicoes: [], gastosPessoais: 200, aportesPessoais: -100 })
+    const p = projecaoPessoal({ salario: 1000, gasto: 200, aportes: -100 })
     expect(p?.realizado).toBe(100)
     expect(p?.sobra).toBe(900)
   })
 
-  it('sobra negativa quando o mês passa do plano', () => {
-    const p = projecaoPessoal({ salario: 1000, contribuicoes: [800], gastosPessoais: 300, aportesPessoais: 0 })
+  it('sobra negativa quando o mês passa do salário', () => {
+    const p = projecaoPessoal({ salario: 1000, gasto: 1100, aportes: 0 })
     expect(p?.sobra).toBe(-100)
     expect(p!.uso).toBeGreaterThan(1)
   })
 
   it('sem salário, não há projeção', () => {
-    expect(projecaoPessoal({ salario: null, contribuicoes: [], gastosPessoais: 100, aportesPessoais: 0 })).toBeNull()
+    expect(projecaoPessoal({ salario: null, gasto: 100, aportes: 0 })).toBeNull()
   })
 })
 

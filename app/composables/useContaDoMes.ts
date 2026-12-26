@@ -1,0 +1,98 @@
+/**
+ * A conta do mês com os dados do app — as duas visões, "Meu mês" e o casal.
+ *
+ * A regra está em `~/lib/conta-do-mes`; aqui só se juntam as consultas. Qualquer
+ * tela que mostre "quanto gastei" ou "como o mês fecha" passa por este composable:
+ * é isso que garante o mesmo número em todas.
+ */
+import { useQueries } from '@tanstack/vue-query'
+import type { MaybeRefOrGetter } from 'vue'
+import { hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
+import { criarConta, itemDaCompra, itensDaCaixaNaConta } from '~/lib/conta-do-mes'
+import type { CompraParaConta, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
+import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
+import { buscarParcelas } from '~/composables/useOrcamento'
+import { useUsuarioId } from '~/composables/useUsuarioId'
+import { useSpaceStore } from '~/stores/space'
+
+/**
+ * Quatro meses para trás cobrem os 90 dias do ritmo e das contas fixas; os da
+ * frente, o "Mês a mês". Presa a HOJE, e não ao mês da tela: navegar não refaz a
+ * busca nem muda o ritmo.
+ */
+export const JANELA_DA_CONTA = { antes: 4, depois: 12 }
+
+export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
+  const supabase = useSupabaseClient()
+  const store = useSpaceStore()
+  const eu = useUsuarioId()
+
+  const hoje = hojeIso()
+  const corrente = primeiroDoMes(hoje)
+  const inicio = somarMeses(corrente, -JANELA_DA_CONTA.antes)
+  const fim = somarMeses(corrente, JANELA_DA_CONTA.depois)
+
+  const espacoPessoalId = computed(() => store.espacos.find(e => e.tipo === 'pessoal')?.id ?? null)
+  const compartilhados = computed(() => store.espacos.filter(e => e.tipo !== 'pessoal'))
+
+  /**
+   * O espaço da visão Casal: o que está aberto, se é compartilhado; senão o do
+   * casal. Estar no espaço pessoal não esconde o mês do casal.
+   */
+  const espacoDoCasal = computed(() =>
+    compartilhados.value.find(e => e.id === store.espacoAtivoId)
+    ?? compartilhados.value.find(e => e.tipo === 'casal')
+    ?? compartilhados.value[0]
+    ?? null,
+  )
+
+  /** A janela fixa e, se a tela foi para fora dela, o mês pedido à parte. */
+  const recortes = computed(() => {
+    const mes = toValue(competencia)
+    const janela = { de: inicio, ate: fim }
+    return mes < inicio || mes > fim ? [janela, { de: mes, ate: mes }] : [janela]
+  })
+
+  const lidas = useQueries({
+    queries: computed(() => store.espacos.flatMap(e => recortes.value.map(r => ({
+      // Sob o espaço, para lançar ou editar uma compra refazer a conta.
+      queryKey: ['space', e.id, 'orcamento', 'conta', r.de, r.ate],
+      queryFn: () => buscarParcelas(supabase, e.id, r.de, r.ate),
+    })))),
+    combine: resultados => ({
+      linhas: resultados.flatMap(r => r.data ?? []),
+      carregando: resultados.some(r => r.isPending),
+      erro: resultados.some(r => r.isError),
+    }),
+  })
+
+  const caixa = useTransacoesDaCaixa()
+
+  const itens = computed<ItemDaConta[]>(() => [
+    ...lidas.value.linhas.map(l => itemDaCompra(l.compra as CompraParaConta, l, eu.value, espacoPessoalId.value)),
+    ...itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
+  ])
+
+  const dados = computed<DadosDaConta>(() => ({ itens: itens.value, hoje }))
+
+  const contaMinha = computed(() => criarConta(dados.value, { tipo: 'meu' }))
+  const contaDoCasal = computed(() =>
+    espacoDoCasal.value ? criarConta(dados.value, { tipo: 'casal', spaceId: espacoDoCasal.value.id }) : null,
+  )
+
+  const meuGasto = computed(() => contaMinha.value.mes(toValue(competencia)))
+  const gastoDoCasal = computed(() => contaDoCasal.value?.mes(toValue(competencia)) ?? null)
+
+  return {
+    hoje,
+    corrente,
+    espacoPessoalId,
+    espacoDoCasal,
+    contaMinha,
+    contaDoCasal,
+    meuGasto,
+    gastoDoCasal,
+    carregando: computed(() => !store.espacos.length || lidas.value.carregando || caixa.isPending.value),
+    erro: computed(() => lidas.value.erro || caixa.isError.value),
+  }
+}
