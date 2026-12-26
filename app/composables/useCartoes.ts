@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { hojeIso, somarDias } from '@/lib/datas'
 import { cicloAtual, distribuicao, faturaPorDestino, fechamentoPelasFaturas, limiteDoCartao, totalDoCiclo, usoDoLimite } from '~/lib/cartoes'
-import type { Ciclo, DadosDoCartao, FinalDoCartao, LancamentoDoCartao, ParteDaFatura, UsoDoLimite } from '~/lib/cartoes'
+import type { Ciclo, DadosDoCartao, FinalDoCartao, LancamentoComParte, ParteDaFatura, UsoDoLimite } from '~/lib/cartoes'
+import type { Database } from '~/types/database.types'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { nomeDoBanco } from '~/lib/instituicoes'
 import { rotuloDaConta } from '~/lib/caixa-lista'
@@ -106,12 +107,7 @@ export function useCartoes() {
           `)
           .eq('tipo', 'cartao')
           .order('nome'),
-        supabase
-          .from('transacao_bancaria')
-          .select('conta_id, valor, sentido, data, motivo_exclusao, fatura_id, parcelas_total, cartao_final, fatura_prevista')
-          // A janela de 120 dias, e mais o que o banco ainda não pôs em fatura fechada: a parcela
-          // de uma compra antiga vem com a data da compra e cai na fatura aberta.
-          .or(`data.gte.${desde},fatura_id.is.null`),
+        lerLancamentos(supabase, desde),
         supabase
           .from('fatura_cartao')
           .select('id, conta_id, pluggy_bill_id, vencimento, fechamento, total, minimo, encargos, total_encargos, permite_parcelar')
@@ -141,12 +137,11 @@ export function useCartoes() {
       ])
 
       if (contas.error) throw contas.error
-      if (lancamentos.error) throw lancamentos.error
       if (faturas.error) throw faturas.error
       if (pagamentos.error) throw pagamentos.error
       if (finais.error) throw finais.error
 
-      const linhas = (lancamentos.data ?? []) as Array<LancamentoDoCartao & { parcelas_total: number | null, cartao_final: string | null, fatura_prevista: string | null }>
+      const linhas = lancamentos
       const todosFinais = (finais.data ?? []) as FinalDoCartao[]
       const todasFaturas = (faturas.data ?? []) as unknown as FaturaFechada[]
 
@@ -184,12 +179,45 @@ export function useCartoes() {
 
       return {
         resumos,
+        /** Os lançamentos dos cartões, para a fatura de outro mês (`faturaDoMes`). */
+        lancamentos: linhas,
         total: resumos.reduce((s, r) => s + r.faturaAberta, 0),
         limiteTotal: resumos.reduce((s, r) => s + (limiteDoCartao(r.cartao) ?? 0), 0),
         fatias: distribuicao(resumos.map(r => ({ id: r.cartao.id, valor: r.faturaAberta }))),
       }
     },
   })
+}
+
+type LancamentoLido = LancamentoComParte & { cartao_final: string | null, fatura_prevista: string | null }
+
+/** O teto de linhas por resposta do PostgREST. */
+const PAGINA_DO_BANCO = 1000
+
+/**
+ * Os lançamentos dos cartões desde `desde`, e mais o que o banco ainda não pôs em
+ * fatura fechada: a parcela de uma compra antiga vem com a data da compra e cai na
+ * fatura aberta. Em páginas — cortada em 1000 linhas, a fatura sairia menor.
+ */
+async function lerLancamentos(supabase: ReturnType<typeof useSupabaseClient<Database>>, desde: string): Promise<LancamentoLido[]> {
+  const todos: LancamentoLido[] = []
+  for (let inicio = 0; ; inicio += PAGINA_DO_BANCO) {
+    const { data, error } = await supabase
+      .from('transacao_bancaria')
+      .select(`
+        conta_id, valor, sentido, data, motivo_exclusao, fatura_id, parcela_numero, parcelas_total,
+        cartao_final, fatura_prevista, destino,
+        conta:conta_bancaria!inner(tipo),
+        compra:compra(participantes:compra_participante(user_id, peso))
+      `)
+      .eq('conta.tipo', 'cartao')
+      .or(`data.gte.${desde},fatura_id.is.null`)
+      .order('id')
+      .range(inicio, inicio + PAGINA_DO_BANCO - 1)
+    if (error) throw error
+    todos.push(...((data ?? []) as unknown as LancamentoLido[]))
+    if ((data ?? []).length < PAGINA_DO_BANCO) return todos
+  }
 }
 
 /** Quantas transações estão esperando destino — o número do botão principal. */

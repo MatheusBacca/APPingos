@@ -127,6 +127,18 @@
   --chart-4: oklch(0.62 0.16 300);
   --chart-5: oklch(0.64 0.19 20);
 
+  /*
+    As séries do mês (`ResumoDoMes`, `MesAMes`, `CalendarioDoMes`). Fixas, e não
+    derivadas do acento: são identidades lado a lado na mesma barra, e um acento
+    violeta ou âmbar ficaria igual a uma delas. Conferidas para daltonismo nos dois
+    temas; a estimativa é cinza porque é a única que ainda não é fato.
+  */
+  --serie-gasto: #257de0;
+  --serie-parcela: #f47230;
+  --serie-prevista: #00b894;
+  --serie-salario: #f2a600;
+  --serie-estimativa: #aab4bf;
+
   --sidebar: oklch(0.985 0.004 240);
   --sidebar-foreground: oklch(0.185 0.015 250);
   --sidebar-primary: oklch(0.57 var(--croma) var(--matiz));
@@ -208,6 +220,12 @@
   --chart-3: oklch(0.79 0.14 80);
   --chart-4: oklch(0.7 0.16 300);
   --chart-5: oklch(0.72 0.18 25);
+
+  --serie-gasto: #338ced;
+  --serie-parcela: #e76624;
+  --serie-prevista: #00a888;
+  --serie-salario: #d28e05;
+  --serie-estimativa: #66707b;
 
   --sidebar: oklch(0.205 0.02 255);
   --sidebar-foreground: oklch(0.97 0.005 240);
@@ -408,6 +426,12 @@
   Utilitários de safe-area. Necessários porque no iOS instalado a barra inferior
   fica por baixo do indicador de home.
 */
+/* A compra que se está experimentando: a cor da prevista, em listras — ainda não é uma. */
+@utility serie-simulando {
+  background-image: repeating-linear-gradient(135deg, var(--serie-prevista) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--serie-prevista);
+}
+
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
 }

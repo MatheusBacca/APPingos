@@ -114,6 +114,7 @@ export function useAceiteDaCaixa() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['caixa-de-entrada'] }),
       queryClient.invalidateQueries({ predicate: q => q.queryKey[0] === 'space' }),
+      queryClient.invalidateQueries({ queryKey: ['cartoes'] }),
     ])
   }
 

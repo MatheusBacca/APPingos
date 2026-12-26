@@ -15,6 +15,7 @@
  * Sem nenhum dos dois, o ciclo cai no mês do calendário e a tela diz isso.
  */
 import { iconeDaInstituicao, instituicaoPorNome } from '~/lib/instituicoes'
+import { fracaoDaPessoa } from '~/lib/conta-do-mes'
 import { paraIso, partesDaData, somarDias, somarMeses, primeiroDoMes, ultimoDiaDoMes } from '@/lib/datas'
 
 export interface DadosDoCartao {
@@ -323,6 +324,118 @@ export function faturaPorDestino(
 
   return lista.length ? lista : [{ destino: destinoEfetivo(conta), valor: 0, finais: [] }]
 }
+
+// ---- A fatura de um mês -------------------------------------------------------
+
+/** Um lançamento do cartão com o que diz quanto dele é meu. */
+export interface LancamentoComParte extends LancamentoDoCartao {
+  parcela_numero: number | null
+  parcelas_total: number | null
+  destino: string | null
+  compra: { participantes: Array<{ user_id: string, peso: number }> } | null
+}
+
+/**
+ * Que fração do lançamento é minha: a do rateio, se virou compra; inteiro, enquanto
+ * espera destino; nada, se foi ignorado — a mesma régua do "Meu mês".
+ */
+export function minhaFracaoNaFatura(l: Pick<LancamentoComParte, 'destino' | 'compra'>, eu: string | null): number {
+  if (l.destino === null) return 1
+  if (l.destino !== 'compra') return 0
+  return l.compra ? fracaoDaPessoa(l.compra.participantes, eu) : 1
+}
+
+export interface FaturaDoMes {
+  estado: 'fechada' | 'aberta' | 'futura'
+  /** O que o banco cobra, inteiro. Na futura, só as parcelas já assumidas. */
+  total: number
+  minhaParte: number
+  /** Como a fatura aberta deve fechar, no ritmo do cartão. */
+  projecao: number | null
+  fechamento: string | null
+  vencimento: string | null
+}
+
+/** O mês de uma fatura é o anterior ao do vencimento, como na importação (`competenciaDaTransacao`). */
+export function competenciaDaFatura(f: { fechamento: string | null, vencimento: string | null }): string | null {
+  if (f.vencimento) return somarMeses(primeiroDoMes(f.vencimento), -1)
+  return f.fechamento ? primeiroDoMes(f.fechamento) : null
+}
+
+/**
+ * A fatura de um cartão num mês: a que fechou (o total é o do banco), a aberta, ou
+ * as parcelas que já caem numa à frente. `null` quando não há o que dizer — um mês
+ * antes da primeira fatura que o banco mandou.
+ */
+export function faturaDoMes(dados: {
+  competencia: string
+  contaId: string
+  ciclo: Ciclo
+  fechadas: ReadonlyArray<{ pluggy_bill_id: string, vencimento: string, fechamento: string | null, total: number }>
+  lancamentos: ReadonlyArray<LancamentoComParte>
+  eu: string | null
+  hoje: string
+}): FaturaDoMes | null {
+  const { competencia, contaId, ciclo, eu, hoje } = dados
+  const doCartao = dados.lancamentos.filter(l => l.conta_id === contaId && !l.motivo_exclusao)
+  const sinal = (l: LancamentoComParte) => (l.sentido === 'saida' ? Number(l.valor) : -Number(l.valor))
+  const soma = (ls: LancamentoComParte[], peso: (l: LancamentoComParte) => number) =>
+    Math.max(0, Math.round(ls.reduce((s, l) => s + sinal(l) * peso(l), 0) * 100) / 100)
+  const minha = (l: LancamentoComParte) => minhaFracaoNaFatura(l, eu)
+
+  const fechada = dados.fechadas.find(f => competenciaDaFatura(f) === competencia)
+  if (fechada) {
+    return {
+      estado: 'fechada',
+      total: Number(fechada.total),
+      minhaParte: soma(doCartao.filter(l => l.fatura_id === fechada.pluggy_bill_id), minha),
+      projecao: null,
+      fechamento: fechada.fechamento,
+      vencimento: fechada.vencimento,
+    }
+  }
+
+  const mesAberto = competenciaDaFatura(ciclo)
+  if (!mesAberto || competencia < mesAberto) return null
+  const naAberta = lancamentosDaFaturaAberta(doCartao, contaId, ciclo)
+
+  if (competencia === mesAberto) {
+    const total = totalDoCiclo([...doCartao], contaId, ciclo)
+    const desde = somarDias(hoje, -90)
+    const recentes = doCartao.filter(l => l.data >= desde && l.data < hoje && (l.parcela_numero ?? 1) === 1)
+    const primeiro = recentes.reduce((m, l) => (l.data < m ? l.data : m), hoje)
+    const porDia = soma(recentes, () => 1) / Math.max(diasAte(primeiro, hoje), 30)
+    const falta = Math.max(0, diasAte(hoje, ciclo.fechamento))
+    return {
+      estado: 'aberta',
+      total,
+      minhaParte: soma(naAberta, minha),
+      projecao: Math.round((total + porDia * falta) * 100) / 100,
+      fechamento: ciclo.fechamento,
+      vencimento: ciclo.vencimento,
+    }
+  }
+
+  const a = partesDaData(mesAberto)
+  const b = partesDaData(competencia)
+  const adiante = (b.ano - a.ano) * 12 + b.mes - a.mes
+  const parcelas = naAberta.filter(l => (l.parcelas_total ?? 1) >= (l.parcela_numero ?? 1) + adiante)
+  if (!parcelas.length) return null
+  return {
+    estado: 'futura',
+    total: soma(parcelas, () => 1),
+    minhaParte: soma(parcelas, minha),
+    projecao: null,
+    fechamento: somarMesesNoDia(ciclo.fechamento, adiante),
+    vencimento: ciclo.vencimento ? somarMesesNoDia(ciclo.vencimento, adiante) : null,
+  }
+}
+
+/** O mesmo dia, `n` meses à frente (31 encosta no fim do mês curto). */
+function somarMesesNoDia(iso: string, n: number): string {
+  return diaNoMes(somarMeses(primeiroDoMes(iso), n), partesDaData(iso).dia)
+}
+
 export type Faixa = 'tranquilo' | 'atencao' | 'alerta'
 
 export interface UsoDoLimite {

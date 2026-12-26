@@ -455,6 +455,8 @@ export function useClassificar() {
       // renda e de metas — que são cache de outras chaves.
       queryClient.invalidateQueries({ predicate: q => q.queryKey[0] === 'space' }),
       queryClient.invalidateQueries({ queryKey: ['renda'] }),
+      // A minha parte na fatura muda com o destino da compra.
+      queryClient.invalidateQueries({ queryKey: ['cartoes'] }),
       queryClient.invalidateQueries({ queryKey: ['metas'] }),
       queryClient.invalidateQueries({ queryKey: ['caixinhas'] }),
     ]),

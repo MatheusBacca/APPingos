@@ -70,6 +70,8 @@ export interface ItemDaConta {
   spaceId: string | null
   descricao: string
   categoria: string | null
+  /** A cor da categoria (`CorCategoria` no app). */
+  cor: string | null
   /** O valor cheio. Negativo = estorno no cartão, ainda sem destino. */
   valor: number
   /** A minha parte dele, pelo rateio. */
@@ -102,7 +104,7 @@ export interface CompraParaConta {
   data_compra: string
   parcelas: number
   participantes: ReadonlyArray<{ user_id: string, peso: number }>
-  categoria?: { nome: string } | null
+  categoria?: { nome: string, cor?: string | null } | null
 }
 
 export interface ParcelaParaConta {
@@ -134,6 +136,7 @@ export function itemDaCompra(
     spaceId: compra.space_id,
     descricao: compra.descricao,
     categoria: compra.categoria?.nome ?? null,
+    cor: compra.categoria?.cor ?? null,
     valor,
     minhaParte: pessoal ? valor : valor * fracaoDaPessoa(compra.participantes, eu),
     data: compra.data_compra,
@@ -200,6 +203,7 @@ export function itensDaCaixaNaConta(transacoes: ReadonlyArray<TransacaoParaConta
       spaceId: espacoPessoalId,
       descricao: t.descricao,
       categoria: null,
+      cor: null,
       valor,
       minhaParte: valor,
       data: t.data,
@@ -554,6 +558,37 @@ export function diaDoItem(item: Pick<ItemDaConta, 'data' | 'competencia'>): stri
   const primeiro = item.competencia
   const ultimo = diaNaCompetencia(item.competencia, 31)
   return item.data < primeiro ? primeiro : item.data > ultimo ? ultimo : item.data
+}
+
+// ---- Em que foi ---------------------------------------------------------------
+
+export interface FatiaDaConta {
+  chave: string
+  nome: string
+  cor: string | null
+  total: number
+  /** Do gasto do mês, de 0 a 1. */
+  fracao: number
+}
+
+/**
+ * O gasto do mês por categoria, na visão — a soma das fatias é o gasto. O que está
+ * na caixa não tem categoria ainda, e aparece com esse nome em vez de se misturar
+ * ao que alguém lançou sem categoria.
+ */
+export function fatiasDaConta(itens: ReadonlyArray<ItemNaVisao>): FatiaDaConta[] {
+  const fatias = new Map<string, FatiaDaConta>()
+  for (const i of itens) {
+    const nome = i.categoria?.trim() || (i.origem === 'caixa' ? 'Na caixa de entrada' : 'Sem categoria')
+    const chave = nome.normalize('NFD').replace(/[\u0300-\u036F]/g, '').toLowerCase()
+    const f = fatias.get(chave) ?? { chave, nome, cor: i.cor, total: 0, fracao: 0 }
+    f.total += i.peso
+    fatias.set(chave, f)
+  }
+  const total = itens.reduce((s, i) => s + i.peso, 0)
+  return [...fatias.values()]
+    .map(f => ({ ...f, total: centavos(f.total), fracao: total > 0 ? Math.max(0, f.total / total) : 0 }))
+    .sort((a, b) => b.total - a.total)
 }
 
 // ---- Simular ------------------------------------------------------------------
