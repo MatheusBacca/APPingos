@@ -83,6 +83,8 @@ export interface ItemDaConta {
   parcelas: number
   /** O nome sem o que muda de um mês para outro: é por ele que se acha a repetição. */
   assinatura: string
+  /** O banco ainda não confirmou: conta no mês, mas não serve para ligar a nada. */
+  pendente?: boolean
 }
 
 /** "NETFLIX.COM 08/12" e "Netflix com" são a mesma conta. */
@@ -162,6 +164,7 @@ export interface TransacaoParaConta {
   categoria_pluggy?: string | null
   estabelecimento_nome?: string | null
   contraparte_nome?: string | null
+  pendente?: boolean
   conta: { tipo: string } | null
 }
 
@@ -211,6 +214,7 @@ export function itensDaCaixaNaConta(transacoes: ReadonlyArray<TransacaoParaConta
       numero: t.parcela_numero ?? 1,
       parcelas: Math.max(t.parcelas_total ?? 1, 1),
       assinatura: assinaturaDe(t.estabelecimento_nome || t.contraparte_nome || t.descricao),
+      pendente: !!t.pendente,
     }
     itens.push(item)
     if (item.parcelas > 1 && t.chave_compra && valor > 0) {

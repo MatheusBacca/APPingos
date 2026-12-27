@@ -171,6 +171,8 @@ function parcela(l: LinhaDeNovidade): string {
         </p>
       </div>
 
+      <ComprasQueChegaram />
+
       <Card v-if="!rodadas.length">
         <CardContent class="text-sm text-muted-foreground">
           Nenhum lançamento chegou do banco nos últimos 30 dias.

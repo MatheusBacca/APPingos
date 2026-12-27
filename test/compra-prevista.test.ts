@@ -58,8 +58,13 @@ describe('melhorDiaDeCompra', () => {
 describe('diaDaPrevista', () => {
   it('antes do dia 1, aparece no dia 1; nas parcelas seguintes, no mesmo dia', () => {
     const p = { competencia: '2027-02-01', data: '2027-01-29' }
-    expect(diaDaPrevista(p, '2027-02-01')).toBe('2027-02-01')
-    expect(diaDaPrevista(p, '2027-03-01')).toBe('2027-03-29')
+    expect(diaDaPrevista(p, '2027-02-01', HOJE)).toBe('2027-02-01')
+    expect(diaDaPrevista(p, '2027-03-01', HOJE)).toBe('2027-03-29')
+  })
+
+  it('no mês corrente, nunca num dia que já passou', () => {
+    expect(diaDaPrevista({ competencia: '2026-12-01', data: null }, '2026-12-01', HOJE)).toBe(HOJE)
+    expect(diaDaPrevista({ competencia: '2026-12-01', data: '2026-12-20' }, '2026-12-01', HOJE)).toBe('2026-12-20')
   })
 })
 

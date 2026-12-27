@@ -39,8 +39,8 @@ describe('marcasDaConta', () => {
   it('prevista sem dia fica no primeiro; com dia, nele, encostando no mês curto', () => {
     const p = { id: '1', spaceId: 's', descricao: 'Sofá', valor: 10, parcelas: 2, minhaFracao: 1, peso: 5, competencia: '2027-01-01' }
     const fev = { competencia: '2027-02-01', fixasQueFaltam: [] }
-    expect(marcasDaConta({ ...fev, previstas: [{ ...p, data: null }] })[0]).toMatchObject({ data: '2027-02-01', valor: 5 })
-    expect(marcasDaConta({ ...fev, previstas: [{ ...p, data: '2027-01-31' }] })[0]!.data).toBe('2027-02-28')
+    expect(marcasDaConta({ ...fev, previstas: [{ ...p, data: null }] }, '2026-12-16')[0]).toMatchObject({ data: '2027-02-01', valor: 5 })
+    expect(marcasDaConta({ ...fev, previstas: [{ ...p, data: '2027-01-31' }] }, '2026-12-16')[0]!.data).toBe('2027-02-28')
   })
 })
 

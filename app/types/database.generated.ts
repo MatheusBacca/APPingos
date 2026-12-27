@@ -428,47 +428,85 @@ export type Database = {
       compra_prevista: {
         Row: {
           competencia: string
+          compra_criada: boolean
+          compra_id: string | null
           created_at: string
           criado_por: string
           descricao: string
           dia_sugerido: string | null
           estado: string
           id: string
+          interesse_estado_antes: string | null
           interesse_id: string
+          ligada_em: string | null
+          ligada_por: string | null
+          ligada_sozinha: boolean
           parcelas: number
+          recusadas: (string)[]
           space_id: string
+          transacao_id: string | null
           updated_at: string
           valor: number
         }
         Insert: {
           competencia: string
+          compra_criada?: boolean
+          compra_id?: string | null
           created_at?: string
           criado_por?: string
           descricao: string
           dia_sugerido?: string | null
           estado?: string
           id?: string
+          interesse_estado_antes?: string | null
           interesse_id: string
+          ligada_em?: string | null
+          ligada_por?: string | null
+          ligada_sozinha?: boolean
           parcelas?: number
+          recusadas?: (string)[]
           space_id: string
+          transacao_id?: string | null
           updated_at?: string
           valor: number
         }
         Update: {
           competencia?: string
+          compra_criada?: boolean
+          compra_id?: string | null
           created_at?: string
           criado_por?: string
           descricao?: string
           dia_sugerido?: string | null
           estado?: string
           id?: string
+          interesse_estado_antes?: string | null
           interesse_id?: string
+          ligada_em?: string | null
+          ligada_por?: string | null
+          ligada_sozinha?: boolean
           parcelas?: number
+          recusadas?: (string)[]
           space_id?: string
+          transacao_id?: string | null
           updated_at?: string
           valor?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "compra_prevista_compra_id_fkey"
+            columns: ["compra_id"]
+            isOneToOne: false
+            referencedRelation: "compra"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_prevista_compra_id_fkey"
+            columns: ["compra_id"]
+            isOneToOne: false
+            referencedRelation: "parcela_mensal"
+            referencedColumns: ["compra_id"]
+          },
           {
             foreignKeyName: "compra_prevista_interesse_id_fkey"
             columns: ["interesse_id"]
@@ -481,6 +519,13 @@ export type Database = {
             columns: ["space_id"]
             isOneToOne: false
             referencedRelation: "space"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_prevista_transacao_id_fkey"
+            columns: ["transacao_id"]
+            isOneToOne: false
+            referencedRelation: "transacao_bancaria"
             referencedColumns: ["id"]
           },
         ]
@@ -3526,6 +3571,12 @@ export type Database = {
         Args: { p_meta: string; p_space: string }
         Returns: undefined
       }
+      desfazer_compra_prevista: {
+        Args: {
+          p_prevista: string
+        }
+        Returns: undefined
+      }
       devolver_para_caixa: { Args: { p_transacao: string }; Returns: undefined }
       devolver_planos_vencidos: { Args: never; Returns: number }
       duplicar_planejamento: {
@@ -3647,6 +3698,24 @@ export type Database = {
       ligar_aporte_a_caixinha: {
         Args: { p_aporte: string; p_caixinha: string }
         Returns: undefined
+      }
+      ligar_compra_prevista: {
+        Args: {
+          p_compra?: string
+          p_prevista: string
+          p_transacao?: string
+        }
+        Returns: string
+      }
+      ligar_compra_prevista_de: {
+        Args: {
+          p_compra: string
+          p_prevista: string
+          p_sozinha: boolean
+          p_transacao: string
+          p_user: string
+        }
+        Returns: string
       }
       linhas_da_versao: { Args: { p_versao: string }; Returns: Json }
       marcar_assistiram_comigo: {

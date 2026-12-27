@@ -77,6 +77,7 @@ import {
   vencimentosDasFaturas,
   type TransacaoNormalizada,
 } from '../_shared/importacao-bancaria.ts'
+import { ligarPrevistas } from '../_shared/depois-da-leitura.ts'
 import { COR_CATEGORIA_BASE, agruparPorRegra, categoriaBaseDoNome } from '../_shared/estabelecimentos.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -214,7 +215,24 @@ async function tratarWebhook(
   const apiKey = await autenticarPluggy(clientId, clientSecret)
   const inicio = inicioDaRodada()
   await sincronizarConexao(supabase, apiKey, conexao as Conexao)
-  await avisarNovidades(supabase, [conexao.user_id as string], inicio)
+  await depoisDaLeitura(supabase, [conexao.user_id as string], inicio)
+}
+
+/**
+ * Com o extrato gravado: liga as compras previstas que chegaram e avisa das novidades.
+ * Nesta ordem, para o aviso não contar como "na caixa" o que acabou de ser ligado.
+ */
+async function depoisDaLeitura(supabase: SupabaseClient, pessoas: string[], inicio: string) {
+  const hoje = dataLocal(new Date().toISOString())
+  for (const pessoa of new Set(pessoas)) {
+    try {
+      await ligarPrevistas(supabase, pessoa, hoje)
+    }
+    catch (e) {
+      console.error(`compras previstas de ${pessoa} não conferidas:`, e instanceof Error ? e.message : String(e))
+    }
+  }
+  await avisarNovidades(supabase, pessoas, inicio)
 }
 
 /**
@@ -268,7 +286,7 @@ async function sincronizarTudo(
       resultado[conexao.id] = e instanceof Error ? e.message : String(e)
     }
   }
-  await avisarNovidades(supabase, (conexoes as Conexao[]).map(c => c.user_id), inicio)
+  await depoisDaLeitura(supabase, (conexoes as Conexao[]).map(c => c.user_id), inicio)
   return { conexoes: conexoes.length, resultado }
 }
 

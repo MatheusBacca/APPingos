@@ -90,6 +90,16 @@ function abrir(l: (typeof linhas.value)[number]) {
   }
 }
 
+/** Para a tela abrir um interesse a partir de outro lugar ("escolher outro mês"). */
+defineExpose({
+  abrirInteresse(id: string) {
+    const l = linhas.value.find(x => x.interesse.id === id)
+    if (!l) return
+    mostrarTodos.value = linhas.value.indexOf(l) >= TODOS || mostrarTodos.value
+    if (simulacao.value?.interesseId !== id) abrir(l)
+  },
+})
+
 const mudar = (m: Partial<Simulacao>) => { if (simulacao.value) simulacao.value = { ...simulacao.value, ...m } }
 // No `change`, e não a cada tecla: "12." no meio de "12.50" apagaria o campo.
 const digitado = (e: Event) => Number((e.target as HTMLInputElement).value)

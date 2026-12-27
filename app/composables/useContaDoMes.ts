@@ -85,7 +85,11 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
   const fracaoNoEspaco = (spaceId: string) =>
     spaceId === espacoPessoalId.value ? 1 : 1 / Math.max(membros.data.value?.get(spaceId)?.length ?? 2, 1)
 
-  const previstas = computed<CompraPrevista[]>(() => (previsoes.data.value ?? []).map(p => ({
+  const previsoesAbertas = computed(() => (previsoes.data.value ?? []).filter(p => p.estado === 'prevista'))
+  /** A compra que foi planejada é rara: contá-la no ritmo faria o mês parecer pior por 90 dias. */
+  const foraDoRitmo = computed(() => new Set((previsoes.data.value ?? []).flatMap(p => p.compra_id ?? [])))
+
+  const previstas = computed<CompraPrevista[]>(() => previsoesAbertas.value.map(p => ({
     id: p.id,
     spaceId: p.space_id,
     descricao: p.descricao,
@@ -100,6 +104,7 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     itens: itens.value,
     ajustes: ajustes.data.value ?? [],
     previstas: previstas.value,
+    foraDoRitmo: foraDoRitmo.value,
     hoje,
   }))
 
@@ -115,7 +120,8 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     hoje,
     corrente,
     dados,
-    previsoes: computed(() => previsoes.data.value ?? []),
+    previsoes: previsoesAbertas,
+    foraDoRitmo,
     fracaoNoEspaco,
     espacoPessoalId,
     espacoDoCasal,

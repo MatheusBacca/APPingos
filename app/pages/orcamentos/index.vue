@@ -163,12 +163,12 @@ const faturas = computed(() => (cartoes.value?.resumos ?? []).flatMap((r) => {
 
 const marcas = computed<MarcaDoDia[]>(() => {
   const s = simulacao.value
-  const daConta = marcasDaConta(mes.value)
+  const daConta = marcasDaConta(mes.value, hoje)
   if (s?.competencia && simuladoNoMes.value) {
     daConta.push({
       chave: 'simulando',
       tipo: 'simulando',
-      data: diaDaPrevista({ competencia: s.competencia, data: s.data }, competencia.value),
+      data: diaDaPrevista({ competencia: s.competencia, data: s.data }, competencia.value, hoje),
       titulo: s.descricao,
       valor: simuladoNoMes.value,
     })
@@ -216,6 +216,13 @@ const nomeDoEspaco = (spaceId: string) =>
   (ehCasal.value || spaceId === conta.espacoPessoalId.value ? null : store.espacos.find(e => e.id === spaceId)?.nome ?? null)
 const cartoesParaComprar = computed(() =>
   (ehCasal.value ? [] : cartoes.value?.resumos ?? []).map(r => ({ nome: nomeDoCartao(r.cartao), ciclo: r.ciclo })))
+
+/** Outro mês para uma previsão que não aconteceu: abre o interesse no cartão dele. */
+const cartaoDeInteresses = useTemplateRef<{ abrirInteresse: (id: string) => void, $el: HTMLElement }>('cartaoDeInteresses')
+function remarcar(interesseId: string) {
+  cartaoDeInteresses.value?.abrirInteresse(interesseId)
+  cartaoDeInteresses.value?.$el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 
 // ---- Contas fixas --------------------------------------------------------------------
 
@@ -343,6 +350,15 @@ const comoFunciona = ref(false)
         </template>
       </ResumoDoMes>
 
+      <PrevistasPendentes
+        :previsoes="conta.previsoes.value"
+        :itens="conta.dados.value.itens"
+        :usadas="conta.foraDoRitmo.value"
+        :corrente="corrente"
+        :so-do-espaco="ehCasal ? espacoDoCasal!.id : null"
+        @remarcar="remarcar"
+      />
+
       <div class="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div class="@container min-w-0 space-y-4">
           <CalendarioDoMes :conta="mes" :marcas="marcas" @nao-eh-fixa="naoEhFixa" />
@@ -357,6 +373,7 @@ const comoFunciona = ref(false)
             :tem-cartao="!!cartoes?.resumos.length"
           />
           <SimularInteresses
+            ref="cartaoDeInteresses"
             v-model="simulacao"
             :interesses="interesses"
             :previstas="conta.previsoes.value"
