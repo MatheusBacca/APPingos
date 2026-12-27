@@ -66,6 +66,21 @@ it('prevista às 22h de Brasília vale desde aquele dia', () => {
   expect(paraLigar({ ...linha, created_at: '2026-12-11T01:00:00+00:00' }).criadaEm).toBe('2026-12-10')
 })
 
+describe('enquanto a pergunta espera resposta', () => {
+  const previstas = [{ id: 'sofa', spaceId: 'casal', descricao: 'Sofá', valor: 2400, parcelas: 1, competencia: '2027-01-01', data: null, minhaFracao: 0.5 }]
+  const conta = (i: ItemDaConta, visao: Parameters<typeof criarConta>[1]) =>
+    criarConta({ itens: [i], previstas, talvezChegaram: [{ previstaId: 'sofa', item: i }], hoje: '2027-01-10' }, visao).mes('2027-01-01')
+
+  it('a compra não conta duas vezes no meu mês', () => {
+    expect(conta(item(), { tipo: 'meu' })).toMatchObject({ gasto: 2399, totalPrevistas: 0 })
+  })
+
+  it('o que está na minha caixa não muda o número do casal', () => {
+    expect(conta(item(), { tipo: 'casal', spaceId: 'casal' })).toMatchObject({ gasto: 0, totalPrevistas: 2400 })
+    expect(conta(item({ origem: 'compra', spaceId: 'casal' }), { tipo: 'casal', spaceId: 'casal' })).toMatchObject({ gasto: 2399, totalPrevistas: 0 })
+  })
+})
+
 describe('a compra planejada e o ritmo', () => {
   it('não vira dia a dia depois de ligada', () => {
     const itens = [item({ origem: 'compra', id: 'c', data: '2026-12-12', competencia: '2026-12-01', valor: 3000, minhaParte: 3000 })]

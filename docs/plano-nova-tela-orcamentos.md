@@ -44,7 +44,7 @@ Saldo em contas, metas, outros espaços e movimentações saem do painel e conti
 - Interesse do casal: os dois veem e podem remover. A divisão padrão é meio a meio, e cada um conta a sua parte.
 - A previsão guarda o preço do dia e avisa se ele mudar.
 - Quando a compra chega no extrato, o app **liga sozinho** (valor e estabelecimento parecidos). A previsão sai, o Interesse vira convertido, e a ligação aparece em Novidades do dia, com Desfazer.
-- Se houver mais de uma previsão possível, o app não liga: pergunta.
+- Se houver mais de uma previsão possível, o app não liga: pergunta. Enquanto espera a resposta, só a compra conta na projeção, não a previsão.
 - Mês encerrado sem a compra: a previsão sai da conta e fica como "Não aconteceu", com escolher outro mês ou desistir.
 
 ## Aviso
@@ -71,6 +71,15 @@ Uma notificação no app quando o selo piora, no máximo uma por mudança no mê
 6. Celular, tema escuro, ocultar valores, revisão e conferência com um mês real.
 
 A migration só acrescenta tabela e colunas, então voltar à versão anterior não perde dados. Aplicar em produção depende do seu sim.
+
+## Onde está no código
+
+- A conta: `supabase/functions/_shared/conta-do-mes.ts` (app por `useContaDoMes`, servidor por `depois-da-leitura.ts`).
+- "Esta compra é aquela?": `_shared/compras-previstas.ts`. Gravar e desfazer: `ligar_compra_prevista` e `desfazer_compra_prevista`.
+- O aviso: `avisar_selo_piorou`, chamado depois de cada leitura do banco.
+- Verificações SQL em `supabase/verificacoes/`: `compras_previstas_rls`, `ligar_compra_prevista`, `aviso_do_selo`.
+
+Publicar pede as três migrations de 26 e 27/12/2026 e um novo deploy da função `sincronizar-pluggy`.
 
 ## Riscos
 

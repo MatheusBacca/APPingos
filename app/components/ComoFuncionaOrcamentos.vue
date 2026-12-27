@@ -1,14 +1,10 @@
 <script setup lang="ts">
 /**
- * "Como a tela funciona" — o único botão do topo do painel de Orçamentos.
+ * "Como a tela funciona" — o guia do painel de Orçamentos.
  *
- * As seções seguem a ordem dos cartões na tela, com os mesmos nomes: quem abre
- * o guia por causa de um número acha a explicação dele na mesma posição em que o
- * viu. Cada uma diz de onde o número vem, quem mais o vê e para onde o cartão
- * leva.
- *
- * O que antes vivia em letra miúda espalhada pelas abas ("Gasto do espaço" e
- * "Meu bolso" não se somam; o Open Finance é só seu) está reunido aqui.
+ * As seções seguem a ordem da tela, com os mesmos nomes: quem abre o guia por causa
+ * de um número acha a explicação dele na mesma posição em que o viu. Cada uma diz de
+ * onde o número vem e quem mais o vê.
  */
 import { ExternalLinkIcon } from '@lucide/vue'
 import {
@@ -23,46 +19,44 @@ const aberto = defineModel<boolean>('aberto', { required: true })
 
 const SECOES = [
   {
-    titulo: 'O mês',
-    texto: 'Tudo no painel é do mês escolhido no alto. Um mês que já acabou está fechado; um mês à frente só mostra o que as parcelas já comprometeram. As setas trocam o mês, e "Hoje" volta para o atual. O olho, ao lado de "Como funciona", esconde os valores em dinheiro em todas as telas de Orçamentos e nos resumos da lateral — e lembra a escolha neste aparelho.',
+    titulo: 'Meu mês e Casal',
+    texto: '"Meu mês" é o que é só seu mais a sua parte das compras divididas, de qualquer origem. "Casal" é o que vocês compraram juntos, pelo valor cheio, igual para os dois. Um não se soma ao outro: a sua parte já está dentro do casal. Salário, faturas e extrato são seus e não aparecem na visão do casal.',
   },
   {
-    titulo: 'Saldo em contas',
-    texto: 'A soma das suas contas correntes conectadas pelo Open Finance, como o banco informou na última sincronização, e logo abaixo o saldo de cada conta. Só você vê. Leva às suas contas conectadas.',
+    titulo: 'Bem, Atenção ou Mal',
+    texto: 'Compara como o mês deve fechar com o seu limite: as saídas do planejamento ativo em "Meu mês", a soma das contribuições em "Casal". Até o limite vai bem; até 10% acima, atenção; daí em diante, mal. Sem planejamento, o limite é a média dos três últimos meses. Quando o seu mês piora, chega um aviso no sino.',
   },
   {
-    titulo: 'Gastos do mês',
-    texto: '"Gasto do espaço" é o que vocês compraram juntos, pela parcela que cai neste mês — é o que o acerto usa. "Meu bolso" é a sua parte disso mais os seus gastos pessoais, que só você vê. Os dois números não se somam. Embaixo, as faturas abertas dos cartões deste espaço (o que o banco já pôs na fatura aberta, pelo final de cada cartão) e quanto do limite cada uma já tomou — o link "Cartões" abre o detalhe delas. Depois do divisor, uma linha por espaço em que você está: os seus cartões nele e a sua parte no mês. No fim, quantos lançamentos do extrato ainda esperam destino na caixa de entrada. O "+" lança uma compra; o cartão leva ao Chico Moedas, com a lista e as categorias.',
+    titulo: 'Como o mês deve fechar',
+    texto: 'É o que já foi gasto, mais as contas fixas que ainda não vieram, as compras previstas e o seu dia a dia (a média por dia dos últimos 90 dias, pelos dias que faltam). O que está na caixa de entrada conta inteiro em "Meu mês" até você dar um destino. A contribuição ao casal não entra: a sua parte real das compras já está no gasto.',
   },
   {
-    titulo: 'Sobra do mês',
-    texto: 'Seu salário, menos o que você contribui com o casal, os seus gastos pessoais e o que você guardou em metas pessoais. Sem salário cadastrado não há sobra a mostrar — o cartão pede o cadastro. Leva ao Planejamento.',
+    titulo: 'Calendário',
+    texto: 'Quanto mais forte a cor, maior o gasto do dia. As marcas mostram contas fixas esperadas, compras previstas, salário e quando cada fatura fecha e vence. Conta fixa é a que se repetiu todo mês nos últimos três, em dia e valor parecidos; se uma não for, toque em "Não é fixa". Parcela de compra antiga aparece no dia 1.',
   },
   {
-    titulo: 'Salário do mês',
-    texto: 'O seu salário do mês contra o que já está comprometido. A legenda é uma conta: Faturas (as faturas abertas dos seus cartões) e Investido (o que você guardou neste mês em metas e caixinhas), menos o Salário; embaixo do traço, o que sobra, em verde, ou quanto passou do salário, em vermelho. O acerto dos espaços de duas pessoas (o mês aberto e o anterior, enquanto não for marcado como acertado) aparece embaixo de Faturas: "Receberei" é o que te devem, uma parte azul dentro da fatia das faturas, que abate; "Devo" é o que você deve, uma fatia rosa a mais ao lado delas, que soma. A fatia verde da pizza é o que fica livre. A contribuição ao casal não entra aqui — ela está na Sobra do mês. Só aparece no mês corrente, porque as faturas abertas são as do ciclo de hoje. Leva ao Planejamento, onde estão também os seus investimentos.',
-  },
-
-  {
-    titulo: 'Gastos por período',
-    texto: 'Quanto cada mês pesa, pela competência. Os meses à frente já contam as parcelas em andamento. Os botões trocam a janela, e clicar numa barra muda o mês do painel.',
+    titulo: 'Mês a mês',
+    texto: 'Os três meses que passaram, o de agora e os próximos oito. Nos que vêm, as parcelas, as contas fixas e as previstas já são conhecidas; o cinza é a estimativa do dia a dia. A linha tracejada é o seu limite. Clique num mês para abri-lo na tela, ou em "Tabela" para ver os números.',
   },
   {
-    titulo: 'Planejamento',
-    texto: 'Quanto do que o mês tinha (o salário menos a contribuição) já foi usado, comparado com quanto do mês já passou — "no ritmo" é estar mais ou menos junto do calendário. A linha em quatro semanas (1–7, 8–14, 15–21 e 22 ao fim do mês) mostra, em cada uma, quanto foi gasto da parte do planejado que cabia nela; a semana de hoje fica com a borda acesa, e passar de 100% pinta o bloco de âmbar. Uma parcela de compra antiga conta na primeira semana. O recado no alto diz quanto falta para atingir o planejado do mês (ou quanto já passou dele). A cor do anel e do recado é a situação do mês: verde quando o gasto está abaixo do ritmo do calendário, laranja quando está no ritmo e vermelho quando está na frente dele ou já passou do planejado. O cartão segue o espaço aberto: num compartilhado é o mês dele (o valor central menos as parcelas e os aportes em metas do espaço), com quem deve a quem no rodapé — o mesmo acerto que entra no Salário do mês; no pessoal é o seu mês, com o que você tem a pagar do salário no rodapé (a fatia Faturas do Salário do mês, já com o acerto), na cor das faixas que você ajusta em Espaços › Seu salário.',
+    titulo: 'Faturas',
+    texto: 'O valor cheio que cada cartão cobra, com a sua parte embaixo. O mês da fatura é o do ciclo: a que vence em janeiro é a de dezembro.',
   },
   {
-    titulo: 'Em que foi',
-    texto: 'As categorias que mais pesaram no mês, só do espaço aberto. Depois do divisor, quanto cada um dos seus outros espaços tira do seu mês. Leva ao Chico Moedas, onde dá para abrir cada categoria e editar cada compra.',
+    titulo: 'Interesses',
+    texto: 'Escolha um interesse para ver em que mês ele cabe, à vista ou em parcelas. Tocar num mês põe a compra na tela inteira sem gravar nada; "Prever" grava. Uma compra prevista só entra na projeção, nunca no acerto. A do casal aparece para os dois, dividida em partes iguais.',
   },
   {
-    titulo: 'Últimas movimentações',
-    texto: 'O que passou pelo extrato dos seus bancos conectados — compras, transferências, receitas e pagamento de fatura —, com o que já foi feito de cada uma ("Lançada", "Receita", "Esperando destino"). Só você vê. Leva à caixa de entrada. Sem banco conectado, o cartão mostra as últimas compras lançadas.',
+    titulo: 'Quando a compra acontece',
+    texto: 'Se o valor e a loja batem com o que chegou do banco, a compra é ligada à previsão e o interesse é concluído; dá para desfazer em Novidades do banco. Na dúvida, a tela pergunta. Se o mês passou e nada aconteceu, a previsão sai da conta e você escolhe outro mês ou desiste.',
   },
-
   {
-    titulo: 'Metas em evolução',
-    texto: 'As metas abertas, suas e do espaço, com quanto já foi guardado. Leva a Objetivos.',
+    titulo: 'Acerto e Categorias',
+    texto: 'Quem deve a quem pelas compras do casal, no mês aberto e no anterior ainda não acertado, e em que o dinheiro foi gasto na visão aberta. Os dois levam a Chico Moedas.',
+  },
+  {
+    titulo: 'O olho',
+    texto: 'Esconde os valores em dinheiro em todas as telas de Orçamentos e lembra a escolha neste aparelho.',
   },
 ]
 </script>
@@ -73,8 +67,7 @@ const SECOES = [
       <DialogHeader>
         <DialogTitle>Como esta tela funciona</DialogTitle>
         <DialogDescription>
-          O painel junta os números de Orçamentos num lugar só. Cada cartão é um atalho: toque nele para
-          ver o detalhe.
+          Como o seu mês está indo, como ele deve fechar e o que ainda cabe nele.
         </DialogDescription>
       </DialogHeader>
 

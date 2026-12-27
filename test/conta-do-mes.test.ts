@@ -4,24 +4,9 @@
  * que mais enganam (rateio, parcela, estorno, virada de fatura) têm teste próprio.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  assinaturaDe,
-  contasFixas,
-  criarConta,
-  diaDoItem,
-  itemDaCompra,
-  itensDaCaixaNaConta,
-  parcelaPrevista,
-  pesoNaCaixa,
-  seloDoMes,
-  seloPiorou,
-  simularCompra,
-  sobraDoMes,
-} from '~/lib/conta-do-mes'
+import { assinaturaDe, contasFixas, criarConta, diaDoItem, itemDaCompra, itensDaCaixaNaConta, parcelaPrevista, pesoNaCaixa, seloDoMes, simularCompra, sobraDoMes } from '~/lib/conta-do-mes'
 import type { CompraPrevista, ItemDaConta, TransacaoParaConta } from '~/lib/conta-do-mes'
 import { competenciaDaTransacao, normalizarTransacao } from '~/lib/importacao-bancaria'
-import { meuBolso, totalDoMes } from '~/types/orcamento'
-import type { CompraDoMes } from '~/types/orcamento'
 
 const EU = 'eu'
 const ELA = 'ela'
@@ -105,30 +90,6 @@ describe('o que entra em cada visão', () => {
     const de = (eu: string) => compras.map(c => compra({ ...c, data: '2026-12-05', eu }))
     expect(casal(de(EU)).mes(DEZ).projecao).toBe(casal(de(ELA)).mes(DEZ).projecao)
     expect(meu(de(EU)).mes(DEZ).gasto + meu(de(ELA)).mes(DEZ).gasto).toBeCloseTo(1599.99, 2)
-  })
-})
-
-describe('a mesma conta das telas que já existiam', () => {
-  it('bate com meuBolso e totalDoMes, centavo a centavo', () => {
-    const linhas = [
-      { valor: 100.01, pesos: { [EU]: 1, [ELA]: 2 } },
-      { valor: 33.33, pesos: { [EU]: 1, [ELA]: 1 } },
-      { valor: 0.05, pesos: { [EU]: 1, [ELA]: 2 } },
-    ]
-    const comoCompra = (valor: number, pesos: Record<string, number>, space_id: string): CompraDoMes => ({
-      id: 'x', space_id, descricao: 'x', valor_total: valor, data_compra: '2026-12-05', competencia_inicial: DEZ,
-      parcelas: 1, pago_por: EU, registrado_por: EU, categoria: null, numero: 1, valor,
-      participantes: Object.entries(pesos).map(([user_id, peso]) => ({ user_id, peso, informado_como: 'percentual' as const })),
-    })
-    const itens = [
-      ...linhas.map(l => compra({ ...l, data: '2026-12-05' })),
-      compra({ valor: 12.34, data: '2026-12-05', espaco: PESSOAL }),
-    ]
-    const doCasal = linhas.map(l => comoCompra(l.valor, l.pesos, CASAL))
-    const pessoais = [comoCompra(12.34, { [EU]: 1 }, PESSOAL)]
-
-    expect(meu(itens).mes(DEZ).gasto).toBe(meuBolso(doCasal, pessoais, EU))
-    expect(casal(itens).mes(DEZ).gasto).toBe(totalDoMes(doCasal))
   })
 })
 
@@ -360,12 +321,6 @@ describe('selo e sobra', () => {
     expect([1000, 1000.01, 1100, 1100.01].map(v => seloDoMes(v, 1000))).toEqual(['bem', 'atencao', 'atencao', 'mal'])
     expect(seloDoMes(10, null)).toBeNull()
     expect(seloDoMes(10, 0)).toBeNull()
-  })
-
-  it('só piora quando fica mais grave', () => {
-    expect(seloPiorou('bem', 'atencao')).toBe(true)
-    expect(seloPiorou('mal', 'atencao')).toBe(false)
-    expect(seloPiorou(null, 'mal')).toBe(false)
   })
 
   it('a sobra desconta os aportes; sem salário não se inventa', () => {

@@ -3,7 +3,7 @@
  * Uma projeção do mês: o que havia para gastar, o que já saiu, o que sobra.
  *
  * A mesma forma serve ao "meu mês" e ao "mês do casal" — muda só o que compõe o
- * planejado (salário − contribuição, ou o valor central) e de qual gaveta vêm os
+ * planejado (o salário, ou o valor central) e de qual gaveta vêm os
  * gastos. Por isso o cartão recebe as linhas prontas e não sabe de qual gaveta
  * elas vieram.
  *

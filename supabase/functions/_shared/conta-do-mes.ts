@@ -396,6 +396,11 @@ export interface DadosDaConta {
   itens: ReadonlyArray<ItemDaConta>
   ajustes?: ReadonlyArray<AjusteDeFixa>
   previstas?: ReadonlyArray<CompraPrevista>
+  /**
+   * Previsões com uma compra que pode ser elas, ainda sem resposta. A compra já está no
+   * gasto; contar a previsão junto seria contar duas vezes.
+   */
+  talvezChegaram?: ReadonlyArray<{ previstaId: string, item: Pick<ItemDaConta, 'origem'> }>
   /** Compras que foram planejadas: grandes e raras, não dizem nada do dia a dia. */
   foraDoRitmo?: ReadonlySet<string>
   hoje: string
@@ -448,9 +453,12 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
   const assinaturasFixas = new Set(fixas.map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
 
+  // No casal, a dúvida sobre o que está na caixa de um não muda o número do outro.
+  const chegou = new Set((dados.talvezChegaram ?? [])
+    .filter(l => visao.tipo === 'meu' || l.item.origem === 'compra').map(l => l.previstaId))
   // A que passou do mês sem acontecer sai da conta até a pessoa dizer o que houve.
   const previstas = (dados.previstas ?? [])
-    .filter(p => p.competencia >= corrente && (visao.tipo === 'casal' ? p.spaceId === visao.spaceId : p.minhaFracao > 0))
+    .filter(p => p.competencia >= corrente && !chegou.has(p.id) && (visao.tipo === 'casal' ? p.spaceId === visao.spaceId : p.minhaFracao > 0))
 
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
@@ -550,10 +558,6 @@ export function seloDoMes(projecao: number, referencia: number | null | undefine
 }
 
 const GRAVIDADE: Record<Selo, number> = { bem: 0, atencao: 1, mal: 2 }
-
-export function seloPiorou(antes: Selo | null, agora: Selo | null): boolean {
-  return !!antes && !!agora && GRAVIDADE[agora] > GRAVIDADE[antes]
-}
 
 /** O que sobra do salário depois do gasto e do que foi guardado. `null` sem salário: seria inventar a base. */
 export function sobraDoMes(salario: number | null | undefined, gasto: number, aportes: number): number | null {

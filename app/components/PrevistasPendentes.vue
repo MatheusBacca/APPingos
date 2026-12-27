@@ -10,8 +10,6 @@ import { CircleHelpIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { formatarDiaCurto, formatarMes } from '@/lib/datas'
-import type { ItemDaConta } from '~/lib/conta-do-mes'
-import { ligacoesPossiveis, paraLigar } from '~/lib/ligar-previstas'
 import type { Ligacao } from '~/lib/ligar-previstas'
 import { useLigarPrevista, useRecusarLigacao, useRemoverPrevisao } from '~/composables/useComprasPrevistas'
 import type { CompraPrevistaDoBanco } from '~/composables/useComprasPrevistas'
@@ -19,8 +17,7 @@ import { useValoresOcultos } from '~/composables/useValoresOcultos'
 
 const props = defineProps<{
   previsoes: CompraPrevistaDoBanco[]
-  itens: ReadonlyArray<ItemDaConta>
-  usadas: ReadonlySet<string>
+  ligacoes: ReadonlyArray<Ligacao>
   corrente: string
   /** Na visão do casal: só as dele, e só com compras já lançadas (o extrato é pessoal). */
   soDoEspaco: string | null
@@ -37,15 +34,11 @@ const ocupado = computed(() => ligar.isPending.value || recusar.isPending.value 
 const abertas = computed(() => props.previsoes.filter(p => !props.soDoEspaco || p.space_id === props.soDoEspaco))
 
 const perguntas = computed(() => {
-  const { certas, duvidas } = ligacoesPossiveis(
-    abertas.value.map(paraLigar),
-    props.soDoEspaco ? props.itens.filter(i => i.origem === 'compra') : props.itens,
-    props.usadas,
-  )
   // Uma pergunta por previsão de cada vez: respondida esta, vem a próxima.
   const vistas = new Set<string>()
-  return [...certas, ...duvidas].filter((l) => {
-    if (vistas.has(l.previstaId)) return false
+  return props.ligacoes.filter((l) => {
+    if (vistas.has(l.previstaId) || !abertas.value.some(p => p.id === l.previstaId)) return false
+    if (props.soDoEspaco && l.item.origem !== 'compra') return false
     vistas.add(l.previstaId)
     return true
   }).map(l => ({ ...l, prevista: abertas.value.find(p => p.id === l.previstaId)! }))

@@ -92,11 +92,14 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
     ...itensDaCaixaNaConta(caixa, pessoal),
   ]
   const usadas = new Set(previstas.flatMap(p => p.compra_id ?? []))
+  const abertas = previstas.filter(p => p.estado === 'prevista')
+  const ligacoes = ligacoesPossiveis(abertas.map(paraLigar), itens, usadas)
   const dados: DadosDaConta = {
     itens,
     ajustes,
     foraDoRitmo: usadas,
-    previstas: previstas.filter(p => p.estado === 'prevista').map(p => ({
+    talvezChegaram: [...ligacoes.certas, ...ligacoes.duvidas],
+    previstas: abertas.map(p => ({
       id: p.id,
       spaceId: p.space_id,
       descricao: p.descricao,
@@ -108,7 +111,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
     })),
     hoje,
   }
-  return { dados, usadas, previstas: previstas.filter(p => p.estado === 'prevista') }
+  return { dados, certas: ligacoes.certas }
 }
 
 /**
@@ -150,16 +153,9 @@ export async function avisarPiora(banco: Banco, pessoa: string, hoje: string): P
 /** Liga o que é certo. Devolve quantas ligou. */
 export async function ligarPrevistas(banco: Banco, pessoa: string, hoje: string): Promise<number> {
   const lido = await dadosDaPessoa(banco, pessoa, hoje)
-  if (!lido?.previstas.length) return 0
-
-  const { certas } = ligacoesPossiveis(
-    lido.previstas.map(paraLigar),
-    lido.dados.itens,
-    lido.usadas,
-  )
 
   let ligadas = 0
-  for (const l of certas) {
+  for (const l of lido?.certas ?? []) {
     const { error } = await banco.rpc('ligar_compra_prevista_de', {
       p_user: pessoa,
       p_prevista: l.previstaId,

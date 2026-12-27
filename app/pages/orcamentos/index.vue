@@ -352,8 +352,7 @@ const comoFunciona = ref(false)
 
       <PrevistasPendentes
         :previsoes="conta.previsoes.value"
-        :itens="conta.dados.value.itens"
-        :usadas="conta.foraDoRitmo.value"
+        :ligacoes="conta.ligacoes.value"
         :corrente="corrente"
         :so-do-espaco="ehCasal ? espacoDoCasal!.id : null"
         @remarcar="remarcar"

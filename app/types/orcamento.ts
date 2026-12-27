@@ -210,32 +210,6 @@ export function totalDoMes(compras: CompraDoMes[]): number {
   return Math.round(compras.reduce((t, c) => t + c.valor, 0) * 100) / 100
 }
 
-/**
- * "Quanto EU gastei no mês" — a sua parte do que é dividido, mais o que é só seu.
- *
- * É um número diferente do gasto do espaço, e os dois não se somam: metade do
- * gasto do espaço é dívida da outra pessoa. Mostrar um "total" único misturando
- * as duas coisas produziria um número que não responde a pergunta nenhuma, e é
- * exatamente o erro que a tela evita ao exibir as duas leituras lado a lado.
- *
- * As compras pessoais entram inteiras: no espaço pessoal você é o único membro,
- * então não há rateio a aplicar.
- */
-export function meuBolso(
-  compartilhadas: CompraDoMes[],
-  pessoais: CompraDoMes[],
-  eu: string | null,
-): number {
-  if (!eu) return totalDoMes(pessoais)
-
-  const minhaParte = compartilhadas.reduce(
-    (t, c) => t + parteDe(c.participantes, eu, c.valor),
-    0,
-  )
-
-  return Math.round((minhaParte + pessoais.reduce((t, c) => t + c.valor, 0)) * 100) / 100
-}
-
 // ---- Gasto por categoria ----------------------------------------------------
 
 /** Chave da fatia que junta tudo o que ninguém categorizou. */

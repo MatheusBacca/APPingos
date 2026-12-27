@@ -10,6 +10,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import { hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { criarConta, itemDaCompra, itensDaCaixaNaConta } from '~/lib/conta-do-mes'
 import type { CompraParaConta, CompraPrevista, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
+import { ligacoesPossiveis, paraLigar } from '~/lib/ligar-previstas'
 import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
 import { useAjustesDeFixa, useComprasPrevistas } from '~/composables/useComprasPrevistas'
 import { useMembrosDosEspacos } from '~/composables/useMembros'
@@ -100,11 +101,18 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     minhaFracao: fracaoNoEspaco(p.space_id),
   })))
 
+  /** Compras que podem ser uma previsão: a tela pergunta, e enquanto isso só a compra conta. */
+  const ligacoes = computed(() => {
+    const { certas, duvidas } = ligacoesPossiveis(previsoesAbertas.value.map(paraLigar), itens.value, foraDoRitmo.value)
+    return [...certas, ...duvidas]
+  })
+
   const dados = computed<DadosDaConta>(() => ({
     itens: itens.value,
     ajustes: ajustes.data.value ?? [],
     previstas: previstas.value,
     foraDoRitmo: foraDoRitmo.value,
+    talvezChegaram: ligacoes.value,
     hoje,
   }))
 
@@ -121,7 +129,7 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     corrente,
     dados,
     previsoes: previsoesAbertas,
-    foraDoRitmo,
+    ligacoes,
     fracaoNoEspaco,
     espacoPessoalId,
     espacoDoCasal,
