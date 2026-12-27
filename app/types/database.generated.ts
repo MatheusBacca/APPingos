@@ -425,6 +425,66 @@ export type Database = {
           },
         ]
       }
+      compra_prevista: {
+        Row: {
+          competencia: string
+          created_at: string
+          criado_por: string
+          descricao: string
+          dia_sugerido: string | null
+          estado: string
+          id: string
+          interesse_id: string
+          parcelas: number
+          space_id: string
+          updated_at: string
+          valor: number
+        }
+        Insert: {
+          competencia: string
+          created_at?: string
+          criado_por?: string
+          descricao: string
+          dia_sugerido?: string | null
+          estado?: string
+          id?: string
+          interesse_id: string
+          parcelas?: number
+          space_id: string
+          updated_at?: string
+          valor: number
+        }
+        Update: {
+          competencia?: string
+          created_at?: string
+          criado_por?: string
+          descricao?: string
+          dia_sugerido?: string | null
+          estado?: string
+          id?: string
+          interesse_id?: string
+          parcelas?: number
+          space_id?: string
+          updated_at?: string
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compra_prevista_interesse_id_fkey"
+            columns: ["interesse_id"]
+            isOneToOne: false
+            referencedRelation: "interesse"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_prevista_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "space"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       conexao_bancaria: {
         Row: {
           atualizada_na_pluggy_em: string | null
@@ -613,6 +673,47 @@ export type Database = {
           },
           {
             foreignKeyName: "conta_bancaria_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "space"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conta_fixa_ajuste: {
+        Row: {
+          assinatura: string
+          autor_id: string
+          descricao: string
+          dia: number | null
+          fixa: boolean
+          space_id: string
+          updated_at: string
+          valor: number | null
+        }
+        Insert: {
+          assinatura: string
+          autor_id?: string
+          descricao: string
+          dia?: number | null
+          fixa: boolean
+          space_id: string
+          updated_at?: string
+          valor?: number | null
+        }
+        Update: {
+          assinatura?: string
+          autor_id?: string
+          descricao?: string
+          dia?: number | null
+          fixa?: boolean
+          space_id?: string
+          updated_at?: string
+          valor?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conta_fixa_ajuste_space_id_fkey"
             columns: ["space_id"]
             isOneToOne: false
             referencedRelation: "space"

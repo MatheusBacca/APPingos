@@ -14,24 +14,30 @@ import { useLocalStorage } from '@vueuse/core'
 import { ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, HandCoinsIcon, PieChartIcon, PlusIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toast } from 'vue-sonner'
 import { formatarMes, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { dataPrevistaDoSalario } from '@/lib/salario'
-import { marcasDaConta, marcasDasFaturas } from '~/lib/calendario-do-mes'
+import { diaDaPrevista, marcasDaConta, marcasDasFaturas } from '~/lib/calendario-do-mes'
 import type { MarcaDoDia } from '~/lib/calendario-do-mes'
 import { faturaDoMes } from '~/lib/cartoes'
-import { fatiasDaConta, seloDoMes, SELO_ROTULO, sobraDoMes } from '~/lib/conta-do-mes'
+import { criarConta, fatiasDaConta, parcelaPrevista, seloDoMes, SELO_ROTULO, sobraDoMes } from '~/lib/conta-do-mes'
 import { mesNaUrl } from '~/lib/painel-orcamentos'
 import { CLASSE_BARRA, CLASSE_BARRA_SEM_CATEGORIA } from '~/types/orcamento'
 import type { CorCategoria } from '~/types/database.types'
+import { ESTADOS_ABERTOS } from '~/types/interesse'
+import type { Simulacao } from '~/components/SimularInteresses.vue'
 import { useAcertoDoCasal } from '~/composables/useAcertoDoCasal'
 import { useCartoes } from '~/composables/useCartoes'
+import { useCorrigirFixa } from '~/composables/useComprasPrevistas'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
+import { useTodosOsInteresses } from '~/composables/useInteresses'
 import { useMembros } from '~/composables/useMembros'
 import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useCategorias } from '~/composables/useOrcamento'
 import { useProjecoesDoMes } from '~/composables/useProjecoesDoMes'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
+import { useSpaceStore } from '~/stores/space'
 
 // Tela de dado: ocupa a largura inteira no computador (ver layouts/default.vue).
 definePageMeta({ larguraAmpla: true })
@@ -67,7 +73,6 @@ const {
   seloDoCasal,
   salario,
   rendaDoMes,
-  sobraPrevista,
   meusAportes,
 } = useProjecoesDoMes(competencia)
 const { contaMinha, contaDoCasal, meuGasto, gastoDoCasal, espacoDoCasal, corrente, hoje } = conta
@@ -79,8 +84,28 @@ const preferencia = useLocalStorage<'meu' | 'casal'>('appingos:orcamentos:visao'
 const visao = computed(() => (espacoDoCasal.value ? preferencia.value : 'meu'))
 const ehCasal = computed(() => visao.value === 'casal' && !!gastoDoCasal.value)
 
-const contaDaVisao = computed(() => (ehCasal.value ? contaDoCasal.value! : contaMinha.value))
-const mes = computed(() => (ehCasal.value ? gastoDoCasal.value! : meuGasto.value))
+/**
+ * O que se está experimentando com um interesse, fora da conta até gravar. Se ele já
+ * está previsto, a previsão sai da conta enquanto isso: contar as duas dobraria.
+ */
+const simulacao = ref<Simulacao | null>(null)
+watch(visao, () => { simulacao.value = null })
+watch(() => simulacao.value?.competencia, (m) => { if (m) competencia.value = m })
+
+const contaDaVisao = computed(() => {
+  const normal = ehCasal.value ? contaDoCasal.value! : contaMinha.value
+  const id = simulacao.value?.previsaoId
+  if (!id) return normal
+  return criarConta({ ...conta.dados.value, previstas: conta.dados.value.previstas?.filter(p => p.id !== id) }, normal.visao)
+})
+const mes = computed(() => contaDaVisao.value.mes(competencia.value))
+
+function pesoSimulado(m: string): number {
+  const s = simulacao.value
+  return s?.competencia ? Math.round(parcelaPrevista({ ...s, competencia: s.competencia }, m) * s.fracao * 100) / 100 : 0
+}
+const simuladoNoMes = computed(() => pesoSimulado(competencia.value))
+const projecao = computed(() => mes.value.projecao + simuladoNoMes.value)
 const regua = computed(() => (ehCasal.value ? reguaDoCasal.value : minhaRegua.value))
 
 const carregando = computed(() =>
@@ -94,7 +119,7 @@ const outraVisao = computed(() => {
     : { nome: espacoDoCasal.value.nome, selo: seloDoCasal.value, projecao: gastoDoCasal.value.projecao, ir: 'casal' as const }
 })
 
-const selo = computed(() => seloDoMes(mes.value.projecao, regua.value.valor))
+const selo = computed(() => seloDoMes(projecao.value, regua.value.valor))
 
 const sobra = computed(() => {
   const fechado = mes.value.situacao === 'fechado'
@@ -102,13 +127,13 @@ const sobra = computed(() => {
     const total = regua.value.origem === 'contribuicoes' ? regua.value.valor : null
     return {
       rotulo: fechado ? 'Sobrou das contribuições' : 'Deve sobrar das contribuições',
-      valor: sobraDoMes(total, mes.value.projecao, 0),
+      valor: sobraDoMes(total, projecao.value, 0),
       detalhe: total ? `de ${dinheiro(total)} combinados` : 'combinem no Planejamento quanto cada um põe',
     }
   }
   return {
     rotulo: fechado ? 'Sobrou do salário' : 'Deve sobrar do salário',
-    valor: sobraPrevista.value,
+    valor: sobraDoMes(salario.value, projecao.value, meusAportes.value),
     detalhe: salario.value
       ? `de ${dinheiro(salario.value)}${meusAportes.value > 0 ? `, com ${dinheiro(meusAportes.value)} guardados` : ''}`
       : 'cadastre o salário no Planejamento',
@@ -137,7 +162,17 @@ const faturas = computed(() => (cartoes.value?.resumos ?? []).flatMap((r) => {
 // ---- Calendário --------------------------------------------------------------------
 
 const marcas = computed<MarcaDoDia[]>(() => {
+  const s = simulacao.value
   const daConta = marcasDaConta(mes.value)
+  if (s?.competencia && simuladoNoMes.value) {
+    daConta.push({
+      chave: 'simulando',
+      tipo: 'simulando',
+      data: diaDaPrevista({ competencia: s.competencia, data: s.data }, competencia.value),
+      titulo: s.descricao,
+      valor: simuladoNoMes.value,
+    })
+  }
   if (ehCasal.value) return daConta
   const renda = rendaDoMes.value
   return [
@@ -163,7 +198,42 @@ const marcas = computed<MarcaDoDia[]>(() => {
 const meses = computed(() =>
   Array.from({ length: 12 }, (_, i) => contaDaVisao.value.mes(somarMeses(corrente, i - 3))))
 
-const simulando = computed(() => new Map<string, number>())
+const simulando = computed(() => new Map(meses.value.map(m => [m.competencia, pesoSimulado(m.competencia)])))
+
+// ---- Interesses --------------------------------------------------------------------
+
+const store = useSpaceStore()
+const { data: todosOsInteresses } = useTodosOsInteresses()
+
+/** Só os dos meus espaços: o que outra pessoa compartilhou da gaveta dela, só ela prevê. */
+const interesses = computed(() => {
+  const espacos = new Set(ehCasal.value ? [espacoDoCasal.value!.id] : store.espacos.map(e => e.id))
+  return (todosOsInteresses.value ?? []).filter(i => espacos.has(i.space_id) && ESTADOS_ABERTOS.includes(i.estado))
+})
+const mesesParaComprar = computed(() => meses.value.filter(m => m.situacao !== 'fechado').map(m => m.competencia))
+const fracaoDe = (spaceId: string) => (ehCasal.value ? 1 : conta.fracaoNoEspaco(spaceId))
+const nomeDoEspaco = (spaceId: string) =>
+  (ehCasal.value || spaceId === conta.espacoPessoalId.value ? null : store.espacos.find(e => e.id === spaceId)?.nome ?? null)
+const cartoesParaComprar = computed(() =>
+  (ehCasal.value ? [] : cartoes.value?.resumos ?? []).map(r => ({ nome: nomeDoCartao(r.cartao), ciclo: r.ciclo })))
+
+// ---- Contas fixas --------------------------------------------------------------------
+
+const corrigirFixa = useCorrigirFixa()
+
+async function naoEhFixa(f: { spaceId: string | null, assinatura: string, descricao: string }) {
+  if (!f.spaceId) return
+  const alvo = { spaceId: f.spaceId, assinatura: f.assinatura, descricao: f.descricao }
+  try {
+    await corrigirFixa.mutateAsync(alvo)
+    toast.success(`${f.descricao} não conta mais como conta fixa.`, {
+      action: { label: 'Desfazer', onClick: () => corrigirFixa.mutate({ ...alvo, desfazer: true }) },
+    })
+  }
+  catch {
+    toast.error('Não deu para corrigir agora. Tente de novo.')
+  }
+}
 
 // ---- Acerto e categorias -------------------------------------------------------------
 
@@ -255,7 +325,7 @@ const comoFunciona = ref(false)
     </template>
 
     <template v-else>
-      <ResumoDoMes :conta="mes" :selo="selo" :regua="regua" :sobra="sobra">
+      <ResumoDoMes :conta="mes" :selo="selo" :regua="regua" :simulando="simuladoNoMes" :sobra="sobra">
         <template #regua>
           <p v-if="!ehCasal && regua.origem !== 'plano'" class="text-xs text-muted-foreground">
             Sem planejamento ativo.
@@ -275,7 +345,7 @@ const comoFunciona = ref(false)
 
       <div class="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div class="@container min-w-0 space-y-4">
-          <CalendarioDoMes :conta="mes" :marcas="marcas" />
+          <CalendarioDoMes :conta="mes" :marcas="marcas" @nao-eh-fixa="naoEhFixa" />
           <MesAMes :meses="meses" :simulando="simulando" :regua="regua.valor" :selecionado="competencia" @selecionar="competencia = $event" />
         </div>
         <div class="min-w-0 space-y-4">
@@ -285,6 +355,18 @@ const comoFunciona = ref(false)
             :faturas="faturas"
             :carregando="carregandoCartoes"
             :tem-cartao="!!cartoes?.resumos.length"
+          />
+          <SimularInteresses
+            v-model="simulacao"
+            :interesses="interesses"
+            :previstas="conta.previsoes.value"
+            :conta="contaDaVisao"
+            :regua="regua.valor"
+            :meses="mesesParaComprar"
+            :hoje="hoje"
+            :cartoes="cartoesParaComprar"
+            :fracao-de="fracaoDe"
+            :nome-do-espaco="nomeDoEspaco"
           />
         </div>
       </div>

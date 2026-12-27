@@ -444,8 +444,9 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
   const assinaturasFixas = new Set(fixas.map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
 
+  // A que passou do mês sem acontecer sai da conta até a pessoa dizer o que houve.
   const previstas = (dados.previstas ?? [])
-    .filter(p => (visao.tipo === 'casal' ? p.spaceId === visao.spaceId : p.minhaFracao > 0))
+    .filter(p => p.competencia >= corrente && (visao.tipo === 'casal' ? p.spaceId === visao.spaceId : p.minhaFracao > 0))
 
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
@@ -457,7 +458,15 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const ritmoDiario = Math.max(0, naJanela.reduce((s, i) => s + i.peso, 0))
     / Math.max(diasEntre(primeiroDia, hoje), MINIMO_DE_DIAS)
 
+  /** A tela pede o mesmo mês várias vezes (o gráfico, a simulação, a régua). */
+  const prontos = new Map<string, ContaDoMes>()
   function mes(competencia: string): ContaDoMes {
+    const pronto = prontos.get(competencia) ?? calcular(competencia)
+    prontos.set(competencia, pronto)
+    return pronto
+  }
+
+  function calcular(competencia: string): ContaDoMes {
     const situacao: SituacaoDoMes = competencia < corrente ? 'fechado' : competencia > corrente ? 'futuro' : 'aberto'
     const doMes = itens.filter(i => i.competencia === competencia)
     const soma = (lista: ReadonlyArray<{ peso: number }>) => lista.reduce((s, i) => s + i.peso, 0)

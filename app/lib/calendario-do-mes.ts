@@ -54,6 +54,16 @@ export function diasDoMes(competencia: string, itens: ReadonlyArray<ItemNaVisao>
   return dias
 }
 
+/**
+ * Onde a compra prevista aparece no mês: no dia sugerido, que pode cair antes do dia 1
+ * (a fatura do mês abre no fim do anterior); nas parcelas seguintes, no mesmo dia.
+ */
+export function diaDaPrevista(p: { competencia: string, data: string | null }, competencia: string): string {
+  if (!p.data) return competencia
+  if (p.competencia === competencia) return diaDoItem({ data: p.data, competencia })
+  return diaNaCompetencia(competencia, partesDaData(p.data).dia)
+}
+
 /** As marcas que saem da própria conta: as fixas que faltam e as compras previstas. */
 export function marcasDaConta(conta: Pick<ContaDoMes, 'competencia' | 'fixasQueFaltam' | 'previstas'>): MarcaDoDia[] {
   return [
@@ -68,7 +78,7 @@ export function marcasDaConta(conta: Pick<ContaDoMes, 'competencia' | 'fixasQueF
     ...conta.previstas.map((p): MarcaDoDia => ({
       chave: `prevista:${p.id}`,
       tipo: 'prevista',
-      data: diaNaCompetencia(conta.competencia, p.data ? partesDaData(p.data).dia : 1),
+      data: diaDaPrevista(p, conta.competencia),
       titulo: p.descricao,
       valor: p.peso,
     })),

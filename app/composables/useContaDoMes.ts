@@ -9,8 +9,10 @@ import { useQueries } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
 import { hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { criarConta, itemDaCompra, itensDaCaixaNaConta } from '~/lib/conta-do-mes'
-import type { CompraParaConta, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
+import type { CompraParaConta, CompraPrevista, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
 import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
+import { useAjustesDeFixa, useComprasPrevistas } from '~/composables/useComprasPrevistas'
+import { useMembrosDosEspacos } from '~/composables/useMembros'
 import { buscarParcelas } from '~/composables/useOrcamento'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { useSpaceStore } from '~/stores/space'
@@ -73,7 +75,33 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     ...itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
   ])
 
-  const dados = computed<DadosDaConta>(() => ({ itens: itens.value, hoje }))
+  // ---- O que ainda não aconteceu ------------------------------------------------
+
+  const previsoes = useComprasPrevistas()
+  const ajustes = useAjustesDeFixa()
+  const membros = useMembrosDosEspacos(() => compartilhados.value.map(e => e.id))
+
+  /** A compra prevista ainda não tem divisão combinada: conta em partes iguais. */
+  const fracaoNoEspaco = (spaceId: string) =>
+    spaceId === espacoPessoalId.value ? 1 : 1 / Math.max(membros.data.value?.get(spaceId)?.length ?? 2, 1)
+
+  const previstas = computed<CompraPrevista[]>(() => (previsoes.data.value ?? []).map(p => ({
+    id: p.id,
+    spaceId: p.space_id,
+    descricao: p.descricao,
+    valor: Number(p.valor),
+    parcelas: p.parcelas,
+    competencia: p.competencia,
+    data: p.dia_sugerido,
+    minhaFracao: fracaoNoEspaco(p.space_id),
+  })))
+
+  const dados = computed<DadosDaConta>(() => ({
+    itens: itens.value,
+    ajustes: ajustes.data.value ?? [],
+    previstas: previstas.value,
+    hoje,
+  }))
 
   const contaMinha = computed(() => criarConta(dados.value, { tipo: 'meu' }))
   const contaDoCasal = computed(() =>
@@ -86,13 +114,17 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
   return {
     hoje,
     corrente,
+    dados,
+    previsoes: computed(() => previsoes.data.value ?? []),
+    fracaoNoEspaco,
     espacoPessoalId,
     espacoDoCasal,
     contaMinha,
     contaDoCasal,
     meuGasto,
     gastoDoCasal,
-    carregando: computed(() => !store.espacos.length || lidas.value.carregando || caixa.isPending.value),
-    erro: computed(() => lidas.value.erro || caixa.isError.value),
+    carregando: computed(() => !store.espacos.length || lidas.value.carregando || caixa.isPending.value
+      || previsoes.isPending.value || ajustes.isPending.value || (compartilhados.value.length > 0 && membros.isPending.value)),
+    erro: computed(() => lidas.value.erro || caixa.isError.value || previsoes.isError.value || ajustes.isError.value),
   }
 }
