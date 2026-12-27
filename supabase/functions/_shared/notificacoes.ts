@@ -28,6 +28,7 @@ export type TipoNotificacao =
   | 'gasto_editado'
   | 'gasto_removido'
   | 'mes_fechado'
+  | 'mes_piorou'
   | 'roteiro_novo'
   | 'roteiro_liberado'
   | 'roteiro_editado'
@@ -197,6 +198,19 @@ export function textoDaNotificacao(n: Notificacao): TextoNotificacao {
         corpo: d.total != null ? `Total do mês: ${formatarValor(d.total)}` : '',
         rota: n.rota ?? '/orcamentos',
         icone: 'CircleCheckIcon',
+      }
+
+    // Sem valores: o texto vai também para o e-mail. Quanto é, está na tela.
+    case 'mes_piorou':
+      return {
+        titulo: d.selo === 'mal'
+          ? `Seu mês de ${mesPorExtenso(d.competencia).toLowerCase()} vai mal`
+          : `Seu mês de ${mesPorExtenso(d.competencia).toLowerCase()} pede atenção`,
+        corpo: d.selo === 'mal'
+          ? 'No ritmo de agora, deve fechar mais de 10% acima do limite'
+          : 'No ritmo de agora, deve passar um pouco do limite',
+        rota: n.rota ?? '/orcamentos',
+        icone: 'TrendingUpIcon',
       }
 
     case 'roteiro_novo':
@@ -646,7 +660,7 @@ export type CategoriaNotificacao =
   | 'app'
 
 /**
- * Vinte e quatro tipos em onze interruptores.
+ * Vinte e cinco tipos em onze interruptores.
  *
  * A tabela do banco é por TIPO, e a tela é por CATEGORIA: uma caixa com
  * dezoito chaves é uma caixa que ninguém configura. O agrupamento vive aqui, e
@@ -662,7 +676,7 @@ export type CategoriaNotificacao =
  * algo que a outra pessoa fez.
  */
 export const TIPOS_DA_CATEGORIA: Record<CategoriaNotificacao, TipoNotificacao[]> = {
-  orcamentos: ['gasto_novo', 'mes_fechado'],
+  orcamentos: ['gasto_novo', 'mes_fechado', 'mes_piorou'],
   viagens: ['roteiro_novo', 'roteiro_liberado', 'memoria_pronta'],
   filmes: ['interesse_novo', 'marcado_assistiu', 'plano_expirado'],
   fotos: ['foto_nova', 'foto_aprovada'],
@@ -692,7 +706,7 @@ export const CATEGORIA_ROTULO: Record<CategoriaNotificacao, string> = {
 }
 
 export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
-  orcamentos: 'Gastos novos e o mês acertado.',
+  orcamentos: 'Gastos novos, o mês acertado e quando o seu mês piora.',
   viagens: 'Roteiro novo, surpresa revelada e a memória da viagem fechada.',
   filmes: 'Interesse novo, quando marcam que você assistiu e o plano que venceu.',
   fotos: 'Foto nova esperando o seu coração, e quando os dois curtiram.',

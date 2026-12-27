@@ -77,7 +77,7 @@ import {
   vencimentosDasFaturas,
   type TransacaoNormalizada,
 } from '../_shared/importacao-bancaria.ts'
-import { ligarPrevistas } from '../_shared/depois-da-leitura.ts'
+import { avisarPiora, ligarPrevistas } from '../_shared/depois-da-leitura.ts'
 import { COR_CATEGORIA_BASE, agruparPorRegra, categoriaBaseDoNome } from '../_shared/estabelecimentos.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -219,7 +219,8 @@ async function tratarWebhook(
 }
 
 /**
- * Com o extrato gravado: liga as compras previstas que chegaram e avisa das novidades.
+ * Com o extrato gravado: liga as compras previstas que chegaram, avisa das novidades e,
+ * se foi o caso, de que o mês piorou.
  * Nesta ordem, para o aviso não contar como "na caixa" o que acabou de ser ligado.
  */
 async function depoisDaLeitura(supabase: SupabaseClient, pessoas: string[], inicio: string) {
@@ -233,6 +234,14 @@ async function depoisDaLeitura(supabase: SupabaseClient, pessoas: string[], inic
     }
   }
   await avisarNovidades(supabase, pessoas, inicio)
+  for (const pessoa of new Set(pessoas)) {
+    try {
+      await avisarPiora(supabase, pessoa, hoje)
+    }
+    catch (e) {
+      console.error(`mês de ${pessoa} não conferido:`, e instanceof Error ? e.message : String(e))
+    }
+  }
 }
 
 /**

@@ -303,6 +303,7 @@ describe('categoriasDePreferencia', () => {
     const cats = categoriasDePreferencia([
       { tipo: 'gasto_novo', ativo: false, email: false },
       { tipo: 'mes_fechado', ativo: false, email: false },
+      { tipo: 'mes_piorou', ativo: false, email: false },
     ])
 
     const orcamentos = cats.find(c => c.categoria === 'orcamentos')!

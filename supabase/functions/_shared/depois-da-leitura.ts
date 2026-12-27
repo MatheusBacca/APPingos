@@ -1,5 +1,6 @@
 /**
- * O que acontece depois que o extrato entra: ligar as compras previstas que chegaram.
+ * O que acontece depois que o extrato entra: ligar as compras previstas que chegaram
+ * e avisar se o mês piorou.
  *
  * Roda com `service_role`, que não passa pela RLS: TODA consulta daqui filtra pela
  * pessoa ou pelos espaços dela. A regra é a mesma das telas (`conta-do-mes.ts`,
@@ -8,7 +9,7 @@
  * O cliente chega de fora, e não por import, para a mesma função rodar na Edge
  * Function (Deno) e na verificação contra o banco local (Node).
  */
-import { itemDaCompra, itensDaCaixaNaConta } from './conta-do-mes.ts'
+import { criarConta, itemDaCompra, itensDaCaixaNaConta, seloDoMes } from './conta-do-mes.ts'
 import type { AjusteDeFixa, CompraParaConta, DadosDaConta, TransacaoParaConta } from './conta-do-mes.ts'
 import { ligacoesPossiveis, paraLigar } from './compras-previstas.ts'
 import type { PrevistaLida } from './compras-previstas.ts'
@@ -108,6 +109,42 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
     hoje,
   }
   return { dados, usadas, previstas: previstas.filter(p => p.estado === 'prevista') }
+}
+
+/**
+ * A conta do mês da pessoa ("Meu mês") e o limite dele, como em `useProjecoesDoMes`:
+ * as saídas do planejamento ativo ou, sem ele, a média dos três últimos meses.
+ */
+export async function mesDaPessoa(banco: Banco, pessoa: string, hoje: string) {
+  const lido = await dadosDaPessoa(banco, pessoa, hoje)
+  if (!lido) return null
+  const conta = criarConta(lido.dados, { tipo: 'meu' })
+
+  const { data, error } = await banco
+    .from('planejamento')
+    .select('versoes:planejamento_versao(estado, linhas:planejamento_linha(tipo, valor))')
+    .eq('user_id', pessoa).eq('ativo', true).maybeSingle()
+  if (error) throw new Error(error.message)
+  const plano = data as { versoes: Array<{ estado: string, linhas: Array<{ tipo: string, valor: number }> }> } | null
+  const saidas = (plano?.versoes.find(v => v.estado === 'vigente')?.linhas ?? [])
+    .filter(l => l.tipo === 'sai').reduce((s, l) => s + Number(l.valor), 0)
+
+  const mes = conta.mes(mesesAntes(hoje, 0))
+  const limite = saidas > 0 ? saidas : conta.media()
+  return { mes, limite, selo: seloDoMes(mes.projecao, limite) }
+}
+
+/** Avisa se o mês de hoje ficou pior que o pior que já esteve. Quem decide é o banco. */
+export async function avisarPiora(banco: Banco, pessoa: string, hoje: string): Promise<boolean> {
+  const lido = await mesDaPessoa(banco, pessoa, hoje)
+  if (!lido?.selo) return false
+  const { data, error } = await banco.rpc('avisar_selo_piorou', {
+    p_user: pessoa,
+    p_competencia: lido.mes.competencia,
+    p_selo: lido.selo,
+  })
+  if (error) throw new Error(error.message)
+  return !!data
 }
 
 /** Liga o que é certo. Devolve quantas ligou. */
