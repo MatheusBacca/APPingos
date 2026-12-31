@@ -548,6 +548,8 @@ export type Database = {
       }
       compra_recorrente: {
         Row: {
+          antes_competencia: string
+          antes_data: string
           cancelada_em: string | null
           categoria_id: string | null
           chave: string
@@ -565,6 +567,8 @@ export type Database = {
           vista_em: string
         }
         Insert: {
+          antes_competencia: string
+          antes_data: string
           cancelada_em?: string | null
           categoria_id?: string | null
           chave: string
@@ -582,6 +586,8 @@ export type Database = {
           vista_em: string
         }
         Update: {
+          antes_competencia?: string
+          antes_data?: string
           cancelada_em?: string | null
           categoria_id?: string | null
           chave?: string
@@ -4052,7 +4058,7 @@ export type Database = {
       status_do_email: { Args: never; Returns: Json }
       token_de_escuta: { Args: { p_user: string }; Returns: string }
       tornar_recorrente: {
-        Args: { p_chave: string; p_descricao: string; p_transacao: string }
+        Args: { p_anteriores?: string[]; p_chave: string; p_descricao: string; p_transacao: string }
         Returns: string
       }
       transacao_da_caixa: {
