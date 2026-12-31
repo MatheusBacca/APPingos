@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.23.0',
+    titulo: 'Veja o mês antes de ele chegar',
+    descricao: 'A tela de Orçamentos mostra quanto o mês deve fechar, seu e do casal, com calendário e os próximos meses. E as contas de todo mês, como assinaturas, entram sozinhas quando o banco traz.',
+    data: '2026-12-31',
+  },
+  {
     versao: '1.22.0',
     titulo: 'Confirme a compra antes do banco',
     descricao: 'As compras pendentes do cartão já podem ser divididas na Caixa de entrada. Quando o banco confirmar, o app liga sozinho, sem duplicar.',
