@@ -195,7 +195,7 @@ watch(aberto, (estaAberto) => {
   else reiniciar()
 })
 
-// ---- Mover de gaveta (`mover_compra`) -------------------------------------------
+// ---- Mover de gaveta (`reclassificar_compra`) -------------------------------------------
 
 /*
  * Editar não troca a gaveta pelo alternador de cima: mudar a compra de espaço é

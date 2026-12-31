@@ -91,4 +91,81 @@ select public.ligar_compra_prevista('20000000-0000-0000-0000-000000000001', null
 select pg_temp.erro($$select public.ligar_compra_prevista('20000000-0000-0000-0000-000000000001', null, '60000000-0000-0000-0000-000000000001')$$, 'não liga duas vezes');
 select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001');
 select pg_temp.checar(count(*) = 1, 'a compra que já existia continua') from public.compra where id = '60000000-0000-0000-0000-000000000001';
+reset role;
+
+-- ---------- A que já foi lançada à mão não ganha uma segunda ----------
+update public.compra_prevista set recusadas = '{}' where id = '20000000-0000-0000-0000-000000000001';
+delete from public.compra where id = '60000000-0000-0000-0000-000000000001';
+insert into public.compra (id, space_id, descricao, valor_total, data_compra, competencia_inicial, parcelas, pago_por, registrado_por) values
+  ('60000000-0000-0000-0000-000000000002', '5aaaaaaa-0000-0000-0000-00000000000a', 'Presente da casa', 1200, '2027-01-07', '2027-01-01', 3, 'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001');
+select public.ligar_compra_prevista_de('aaaaaaaa-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', null, true) \gset x_
+select pg_temp.checar(count(*) = 1, 'a lançada à mão é reaproveitada') from public.compra where space_id = '5aaaaaaa-0000-0000-0000-00000000000a';
+select pg_temp.checar(not compra_criada and compra_id = '60000000-0000-0000-0000-000000000002', 'e a previsão aponta para ela') from public.compra_prevista where id = '20000000-0000-0000-0000-000000000001';
+
+-- ---------- Desfazer devolve o lançamento, sem apagar a compra da pessoa ----------
+set local role authenticated;
+select pg_temp.sou('bbbbbbbb-0000-0000-0000-000000000002');
+select pg_temp.erro($$select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001')$$, 'B não devolve lançamento de A, mesmo na compra que já existia');
+select pg_temp.sou('aaaaaaaa-0000-0000-0000-000000000001');
+select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001');
+reset role;
+select pg_temp.checar(count(*) = 1, 'a compra lançada à mão continua') from public.compra where id = '60000000-0000-0000-0000-000000000002';
+select pg_temp.checar(count(*) = 0, 'e o lançamento voltou para a caixa') from public.transacao_bancaria where compra_id = '60000000-0000-0000-0000-000000000002';
+
+-- ---------- A compra recusada não é reaproveitada: são duas ----------
+update public.compra_prevista set recusadas = '{60000000-0000-0000-0000-000000000002}' where id = '20000000-0000-0000-0000-000000000001';
+select public.ligar_compra_prevista_de('aaaaaaaa-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', null, true) as outra \gset
+select pg_temp.checar(:'outra' <> '60000000-0000-0000-0000-000000000002', 'o lançamento vira outra compra, e não a que foi recusada');
+set local role authenticated;
+select pg_temp.sou('aaaaaaaa-0000-0000-0000-000000000001');
+select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001');
+reset role;
+update public.compra_prevista set recusadas = '{}' where id = '20000000-0000-0000-0000-000000000001';
+select public.ligar_compra_prevista_de('aaaaaaaa-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001', null, true) \gset x_
+
+-- ---------- Mover de gaveta leva a ligação ----------
+set local role authenticated;
+select pg_temp.sou('aaaaaaaa-0000-0000-0000-000000000001');
+select public.reclassificar_compra('60000000-0000-0000-0000-000000000002',
+  (select m.space_id from public.membership m join public.space s on s.id = m.space_id where s.tipo = 'pessoal' and m.user_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":1,"informado_como":"percentual"}]') as movida \gset
+reset role;
+select pg_temp.checar(p.compra_id = :'movida' and i.convertido_ref_id = :'movida', 'a previsão e o interesse seguem a compra movida')
+from public.compra_prevista p join public.interesse i on i.id = p.interesse_id where p.id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.checar(count(*) = 2, 'e o extrato também, sem voltar para a caixa') from public.transacao_bancaria where compra_id = :'movida';
+
+-- ---------- Apagada a compra, o Desfazer solta o interesse ----------
+delete from public.compra where id = :'movida';
+set local role authenticated;
+select pg_temp.sou('aaaaaaaa-0000-0000-0000-000000000001');
+select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001');
+reset role;
+select pg_temp.checar(estado <> 'convertido' and convertido_ref_id is null, 'o interesse não fica preso a uma compra apagada') from public.interesse where id = '10000000-0000-0000-0000-000000000001';
+
+-- ---------- O que foi recusado continua recusado depois de classificado ----------
+select pg_temp.checar('50000000-0000-0000-0000-000000000001' = any (recusadas), 'o lançamento desfeito está recusado') from public.compra_prevista where id = '20000000-0000-0000-0000-000000000001';
+insert into public.compra (id, space_id, descricao, valor_total, data_compra, competencia_inicial, parcelas, pago_por, registrado_por) values
+  ('60000000-0000-0000-0000-000000000003', '5aaaaaaa-0000-0000-0000-00000000000a', 'Tok Sofá', 1200, '2027-01-08', '2027-01-01', 3, 'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001');
+update public.transacao_bancaria set destino = 'compra', compra_id = '60000000-0000-0000-0000-000000000003' where id = '50000000-0000-0000-0000-000000000001';
+select pg_temp.checar('60000000-0000-0000-0000-000000000003' = any (recusadas), 'a compra que nasceu dele também') from public.compra_prevista where id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.erro($$select public.ligar_compra_prevista_de('aaaaaaaa-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', null, '60000000-0000-0000-0000-000000000003', true)$$, 'e a leitura diária não a liga de novo');
+
+-- ---------- O "não é" soma no banco ----------
+set local role authenticated;
+select pg_temp.sou('bbbbbbbb-0000-0000-0000-000000000002');
+select public.recusar_compra_prevista('20000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001');
+select public.recusar_compra_prevista('20000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001');
+reset role;
+select pg_temp.checar(cardinality(array_positions(recusadas, '70000000-0000-0000-0000-000000000001')) = 1 and '60000000-0000-0000-0000-000000000003' = any (recusadas), 'recusar soma, sem repetir nem apagar as outras') from public.compra_prevista where id = '20000000-0000-0000-0000-000000000001';
+
+-- ---------- Interesse que já virou meta continua sendo meta ----------
+insert into public.compra (id, space_id, descricao, valor_total, data_compra, competencia_inicial, parcelas, pago_por, registrado_por) values
+  ('60000000-0000-0000-0000-000000000004', '5aaaaaaa-0000-0000-0000-00000000000a', 'Outro sofá', 1200, '2027-01-20', '2027-01-01', 1, 'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001');
+update public.interesse set estado = 'convertido', convertido_em = now(), convertido_tipo = 'objetivo', convertido_ref_id = '80000000-0000-0000-0000-000000000001' where id = '10000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select pg_temp.sou('aaaaaaaa-0000-0000-0000-000000000001');
+select public.ligar_compra_prevista('20000000-0000-0000-0000-000000000001', null, '60000000-0000-0000-0000-000000000004') \gset x_
+select public.desfazer_compra_prevista('20000000-0000-0000-0000-000000000001');
+reset role;
+select pg_temp.checar(convertido_tipo = 'objetivo' and convertido_ref_id = '80000000-0000-0000-0000-000000000001', 'ligar e desfazer não tiram o vínculo com a meta') from public.interesse where id = '10000000-0000-0000-0000-000000000001';
 rollback;

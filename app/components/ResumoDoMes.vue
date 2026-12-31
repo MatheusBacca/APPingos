@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /**
- * O topo de Orçamentos: o mês vai bem ou mal, em quanto deve fechar e por quê.
+ * O topo de Orçamentos: quanto o mês já gastou, em destaque, e em quanto deve fechar.
  *
  * A barra e os três números são a mesma conta (`~/lib/conta-do-mes`): o que já
  * foi, o que ainda deve ir, e a régua contra a qual o selo é dado.
  */
 import { formatarMes, nomeDoMes } from '@/lib/datas'
+import { SELO_ROTULO } from '~/lib/conta-do-mes'
 import type { ContaDoMes, Selo } from '~/lib/conta-do-mes'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 
@@ -25,10 +26,22 @@ const projecao = computed(() => Math.round((props.conta.projecao + simulado.valu
 const falta = computed(() => Math.round((projecao.value - props.conta.gasto) * 100) / 100)
 
 const nome = computed(() => nomeDoMes(props.conta.competencia))
-const frase = computed(() =>
-  props.conta.situacao === 'fechado'
-    ? `${nome.value} fechou em ${dinheiro(props.conta.projecao)}`
-    : `${nome.value} deve fechar em ${dinheiro(projecao.value)}`)
+const titulo = computed(() => ({
+  fechado: `Gasto de ${nome.value.toLowerCase()}`,
+  aberto: `Gasto até agora em ${nome.value.toLowerCase()}`,
+  futuro: `Já comprometido em ${nome.value.toLowerCase()}`,
+})[props.conta.situacao])
+
+/**
+ * Bem, atenção ou mal, na cor dos dois números que dizem isso. Para quem não distingue
+ * as cores, a comparação com o limite diz o mesmo por escrito, e o leitor de tela ouve o estado.
+ */
+const COR_DO_SELO: Record<Selo, string> = {
+  bem: 'text-emerald-700 dark:text-emerald-400',
+  atencao: 'text-amber-700 dark:text-amber-400',
+  mal: 'text-red-600 dark:text-red-400',
+}
+const cor = computed(() => (props.selo ? COR_DO_SELO[props.selo] : null))
 
 const NOME_DA_REGUA = {
   plano: 'do seu planejamento',
@@ -77,10 +90,14 @@ const doQueFalta = computed(() => {
 <template>
   <section class="grid grid-cols-1 items-center gap-x-8 gap-y-4 rounded-lg border bg-card p-4 @3xl:grid-cols-[2fr_3fr] @3xl:p-5" data-testid="resumo-do-mes">
     <div class="space-y-1.5">
-      <SeloDoMes v-if="selo" :selo="selo" />
-      <p class="text-2xl font-semibold leading-tight tracking-tight text-balance" data-testid="projecao">{{ frase }}</p>
-      <p v-if="comparacao" class="text-sm text-muted-foreground">{{ comparacao }}</p>
-      <p v-else class="text-sm text-muted-foreground">Ainda não há com o que comparar {{ formatarMes(conta.competencia) }}.</p>
+      <h2 class="text-sm font-medium text-muted-foreground">
+        {{ titulo }}<span v-if="selo" class="sr-only"> (mês: {{ SELO_ROTULO[selo] }})</span>
+      </h2>
+      <p class="text-4xl font-semibold leading-tight tracking-tight tabular-nums" :class="cor" data-testid="gasto">{{ dinheiro(conta.gasto) }}</p>
+      <p class="text-sm text-muted-foreground">
+        {{ conta.parcelas > 0 ? `${dinheiro(conta.parcelas)} em parcelas` : 'sem parcelas' }}<template v-if="conta.situacao === 'fechado' && comparacao">. {{ comparacao }}</template>
+      </p>
+      <p v-if="!comparacao" class="text-sm text-muted-foreground">Ainda não há com o que comparar {{ formatarMes(conta.competencia) }}.</p>
       <slot name="regua" />
     </div>
 
@@ -91,10 +108,10 @@ const doQueFalta = computed(() => {
       </div>
 
       <dl class="grid grid-cols-1 gap-x-4 gap-y-3 @md:grid-cols-3">
-        <div>
-          <dt class="text-xs text-muted-foreground">{{ conta.situacao === 'futuro' ? 'Já comprometido' : conta.situacao === 'fechado' ? 'Gasto do mês' : 'Gasto até agora' }}</dt>
-          <dd class="text-lg font-semibold" data-testid="gasto">{{ dinheiro(conta.gasto) }}</dd>
-          <dd class="text-xs text-muted-foreground">{{ conta.parcelas > 0 ? `${dinheiro(conta.parcelas)} em parcelas` : 'sem parcelas' }}</dd>
+        <div v-if="conta.situacao !== 'fechado'">
+          <dt class="text-xs text-muted-foreground">Deve fechar em</dt>
+          <dd class="text-lg font-semibold" :class="cor" data-testid="projecao">{{ dinheiro(projecao) }}</dd>
+          <dd v-if="comparacao" class="text-xs text-muted-foreground">{{ comparacao }}</dd>
         </div>
         <div v-if="conta.situacao !== 'fechado'">
           <dt class="text-xs text-muted-foreground">Ainda deve gastar</dt>

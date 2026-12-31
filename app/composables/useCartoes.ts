@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { hojeIso, somarDias } from '@/lib/datas'
+import { hojeIso, primeiroDoMes, somarDias } from '@/lib/datas'
 import { cicloAtual, distribuicao, faturaPorDestino, fechamentoPelasFaturas, limiteDoCartao, totalDoCiclo, usoDoLimite } from '~/lib/cartoes'
 import type { Ciclo, DadosDoCartao, FinalDoCartao, LancamentoComParte, ParteDaFatura, UsoDoLimite } from '~/lib/cartoes'
 import type { Database } from '~/types/database.types'
@@ -181,6 +181,8 @@ export function useCartoes() {
         resumos,
         /** Os lançamentos dos cartões, para a fatura de outro mês (`faturaDoMes`). */
         lancamentos: linhas,
+        /** A primeira competência com os lançamentos todos: antes dela não se sabe a minha parte. */
+        completoDesde: primeiroDoMes(desde),
         total: resumos.reduce((s, r) => s + r.faturaAberta, 0),
         limiteTotal: resumos.reduce((s, r) => s + (limiteDoCartao(r.cartao) ?? 0), 0),
         fatias: distribuicao(resumos.map(r => ({ id: r.cartao.id, valor: r.faturaAberta }))),
@@ -197,7 +199,8 @@ const PAGINA_DO_BANCO = 1000
 /**
  * Os lançamentos dos cartões desde `desde`, e mais o que o banco ainda não pôs em
  * fatura fechada: a parcela de uma compra antiga vem com a data da compra e cai na
- * fatura aberta. Em páginas — cortada em 1000 linhas, a fatura sairia menor.
+ * fatura aberta. E, pela competência, tudo o que está nas faturas desse período: a
+ * mesma parcela antiga, depois que a fatura dela fecha. Em páginas — cortada em 1000 linhas, a fatura sairia menor.
  */
 async function lerLancamentos(supabase: ReturnType<typeof useSupabaseClient<Database>>, desde: string): Promise<LancamentoLido[]> {
   const todos: LancamentoLido[] = []
@@ -211,7 +214,7 @@ async function lerLancamentos(supabase: ReturnType<typeof useSupabaseClient<Data
         compra:compra(participantes:compra_participante(user_id, peso))
       `)
       .eq('conta.tipo', 'cartao')
-      .or(`data.gte.${desde},fatura_id.is.null`)
+      .or(`data.gte.${desde},fatura_id.is.null,competencia.gte.${primeiroDoMes(desde)}`)
       .order('id')
       .range(inicio, inicio + PAGINA_DO_BANCO - 1)
     if (error) throw error

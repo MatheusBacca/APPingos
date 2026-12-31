@@ -334,6 +334,7 @@ export type Database = {
       }
       compra: {
         Row: {
+          aplicacao: boolean
           categoria_id: string | null
           competencia_inicial: string
           created_at: string
@@ -347,6 +348,7 @@ export type Database = {
           valor_total: number
         }
         Insert: {
+          aplicacao?: boolean
           categoria_id?: string | null
           competencia_inicial: string
           created_at?: string
@@ -360,6 +362,7 @@ export type Database = {
           valor_total: number
         }
         Update: {
+          aplicacao?: boolean
           categoria_id?: string | null
           competencia_inicial?: string
           created_at?: string
@@ -3587,6 +3590,20 @@ export type Database = {
       }
       descompartilhar_meta: {
         Args: { p_meta: string; p_space: string }
+        Returns: undefined
+      }
+      levar_compra_prevista: {
+        Args: {
+          p_compra: string
+          p_prevista: string
+        }
+        Returns: undefined
+      }
+      recusar_compra_prevista: {
+        Args: {
+          p_item: string
+          p_prevista: string
+        }
         Returns: undefined
       }
       desfazer_compra_prevista: {

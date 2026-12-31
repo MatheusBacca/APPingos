@@ -349,7 +349,8 @@ export interface FaturaDoMes {
   estado: 'fechada' | 'aberta' | 'futura'
   /** O que o banco cobra, inteiro. Na futura, só as parcelas já assumidas. */
   total: number
-  minhaParte: number
+  /** `null` quando os lançamentos daquele mês não foram lidos: zero seria mentira. */
+  minhaParte: number | null
   /** Como a fatura aberta deve fechar, no ritmo do cartão. */
   projecao: number | null
   fechamento: string | null
@@ -373,6 +374,8 @@ export function faturaDoMes(dados: {
   ciclo: Ciclo
   fechadas: ReadonlyArray<{ pluggy_bill_id: string, vencimento: string, fechamento: string | null, total: number }>
   lancamentos: ReadonlyArray<LancamentoComParte>
+  /** De que competência em diante `lancamentos` está completo. */
+  completoDesde?: string
   eu: string | null
   hoje: string
 }): FaturaDoMes | null {
@@ -388,7 +391,9 @@ export function faturaDoMes(dados: {
     return {
       estado: 'fechada',
       total: Number(fechada.total),
-      minhaParte: soma(doCartao.filter(l => l.fatura_id === fechada.pluggy_bill_id), minha),
+      minhaParte: dados.completoDesde && competencia < dados.completoDesde
+        ? null
+        : soma(doCartao.filter(l => l.fatura_id === fechada.pluggy_bill_id), minha),
       projecao: null,
       fechamento: fechada.fechamento,
       vencimento: fechada.vencimento,

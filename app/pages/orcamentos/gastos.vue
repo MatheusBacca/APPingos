@@ -42,7 +42,9 @@ const { espacoPessoalId, disponivel: temGavetaPessoal, ligado: mostrandoPessoais
 
 // O mês do módulo (`useMesDeOrcamentos`): o do painel, ou o `?mes=AAAA-MM` do atalho.
 const competencia = useMesDeOrcamentos()
-const { data: compras, isPending } = useComprasDoMes(competencia)
+const { data: comprasLidas, isPending } = useComprasDoMes(competencia)
+/** Aplicação não é gasto (`compra.aplicacao`): fica à vista, mas fora de toda soma desta tela. */
+const compras = computed(() => comprasLidas.value?.filter(c => !c.aplicacao))
 const { data: serie, isFetching: buscandoSerie } = useSerieMensal(competencia)
 const { data: semanal, isFetching: buscandoSemanal } = useSerieSemanal(competencia)
 
@@ -110,14 +112,15 @@ const situacao = computed(() => {
  */
 const total = computed(() => totalDoMes(compras.value ?? []))
 
-const comprasPessoais = computed(() => pessoais.value ?? [])
+const comprasPessoais = computed(() => (pessoais.value ?? []).filter(c => !c.aplicacao))
+const aplicacoes = computed(() => [...(comprasLidas.value ?? []), ...(pessoais.value ?? [])].filter(c => c.aplicacao))
 
 /*
  * O MESMO "Meu mês" do painel e do Planejamento (`useContaDoMes`): a sua parte em
  * todos os espaços, os gastos pessoais e o que ainda espera destino na caixa. Já
  * foi uma soma só do espaço aberto, e o número mudava conforme o espaço.
  */
-const { meuGasto } = useContaDoMes(competencia)
+const { meuGasto, carregando: carregandoMeuMes, erro: erroNoMeuMes } = useContaDoMes(competencia)
 
 /**
  * As duas gavetas viram um conjunto só antes de qualquer leitura — dois blocos
@@ -446,7 +449,11 @@ async function onRemover(compra: CompraDoMes) {
           -->
           <div v-if="mostrandoPessoais" class="border-l pl-4 text-right">
             <p class="text-xs text-muted-foreground">Meu mês</p>
-            <p class="text-lg font-semibold">{{ dinheiro(meuGasto.gasto) }}</p>
+            <p class="text-lg font-semibold">
+              <template v-if="erroNoMeuMes"><span aria-hidden="true">—</span><span class="sr-only">não deu para carregar</span></template>
+              <template v-else-if="carregandoMeuMes"><span aria-hidden="true">…</span><span class="sr-only">carregando</span></template>
+              <template v-else>{{ dinheiro(meuGasto.gasto) }}</template>
+            </p>
           </div>
         </div>
       </div>
@@ -579,6 +586,23 @@ async function onRemover(compra: CompraDoMes) {
         @selecionar="editar"
         @remover="onRemover"
       />
+
+      <details v-if="aplicacoes.length" class="mt-4 border-t pt-3 text-sm" data-testid="aplicacoes">
+        <summary class="cursor-pointer text-muted-foreground">
+          {{ aplicacoes.length === 1 ? '1 aplicação' : `${aplicacoes.length} aplicações` }}, somando
+          {{ dinheiro(aplicacoes.reduce((s, c) => s + c.valor, 0)) }}: não contam como gasto
+        </summary>
+        <ListaDeCompras
+          class="mt-3"
+          :compras="aplicacoes"
+          :minha-parte="minhaParteDe"
+          :pode-editar="podeEditar"
+          :detalhe="detalheDe"
+          vazio=""
+          @selecionar="editar"
+          @remover="onRemover"
+        />
+      </details>
     </section>
 
     <CategoriaCompras

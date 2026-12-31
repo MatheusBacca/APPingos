@@ -5,8 +5,10 @@
  * No computador cada dia escreve o valor e o nome das marcas; no celular cabem só
  * os marcadores, e a lista de baixo diz o resto. Sem dia escolhido, a lista é o que
  * ainda vem — ou, num mês fechado, o que mais pesou.
+ *
+ * É a metade de baixo do cartão do `MesAMes`, que escolhe o mês. A moldura é da página.
  */
-import { hojeIso, formatarDiaCurto, partesDaData } from '@/lib/datas'
+import { hojeIso, formatarDiaCurto, formatarMes, partesDaData } from '@/lib/datas'
 import { diasDoMes } from '~/lib/calendario-do-mes'
 import type { MarcaDoDia, TipoDeMarca } from '~/lib/calendario-do-mes'
 import type { ContaDoMes, ItemNaVisao } from '~/lib/conta-do-mes'
@@ -51,7 +53,7 @@ const NOTA_DA_MARCA: Record<TipoDeMarca, string> = {
   salario: 'salário',
 }
 const LEGENDA: Array<[TipoDeMarca, string]> = [
-  ['fixa', 'Conta fixa'], ['prevista', 'Prevista'], ['fecha', 'Fatura fecha'], ['vence', 'Fatura vence'], ['salario', 'Salário'],
+  ['fixa', 'Conta fixa'], ['prevista', 'Prevista'], ['simulando', 'Simulando'], ['fecha', 'Fatura fecha'], ['vence', 'Fatura vence'], ['salario', 'Salário'],
 ]
 const legenda = computed(() => LEGENDA.filter(([t]) => props.marcas.some(m => m.tipo === t)))
 
@@ -83,9 +85,9 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
 </script>
 
 <template>
-  <section class="rounded-lg border bg-card p-4" data-testid="calendario">
+  <div data-testid="calendario">
     <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 class="text-sm font-medium">Calendário</h2>
+      <h2 class="text-sm font-medium">Dias de {{ formatarMes(conta.competencia).toLowerCase() }}</h2>
       <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <li v-for="[tipo, rotulo] in legenda" :key="tipo" class="flex items-center gap-1.5">
           <span class="size-2 rounded-sm" :class="COR_DA_MARCA[tipo]" aria-hidden="true" />
@@ -93,9 +95,8 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
         </li>
       </ul>
     </div>
-    <p class="mt-0.5 text-xs text-muted-foreground">Quanto mais forte a cor, maior o gasto do dia. Toque em um dia para ver o que tem nele.</p>
 
-    <div class="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground" aria-hidden="true">
+    <div class="mt-2 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground" aria-hidden="true">
       <span v-for="d in DIAS_DA_SEMANA" :key="d">{{ d }}</span>
     </div>
     <div class="mt-1 grid grid-cols-7 gap-1">
@@ -104,7 +105,7 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
         v-for="d in dias"
         :key="d.data"
         type="button"
-        class="relative flex min-h-12 min-w-0 flex-col rounded-md border p-1 text-left text-xs transition-colors hover:border-primary/60 @xl:min-h-20 @xl:p-1.5"
+        class="relative flex min-h-12 min-w-0 flex-col rounded-md border p-1 text-left text-xs transition-colors hover:border-primary/60 @xl:min-h-16 @xl:p-1.5"
         :class="[
           d.data === hoje ? 'border-2 border-primary' : '',
           d.data === escolhido ? 'ring-2 ring-primary' : '',
@@ -112,6 +113,7 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
         :style="d.intensidade ? { backgroundColor: `color-mix(in oklch, var(--serie-gasto) ${Math.round(8 + d.intensidade * 34)}%, transparent)` } : undefined"
         :aria-label="rotuloDoDia(d)"
         :aria-pressed="d.data === escolhido"
+        :aria-current="d.data === hoje ? 'date' : undefined"
         @click="escolhido = escolhido === d.data ? null : d.data"
       >
         <span class="flex justify-between gap-1">
@@ -150,6 +152,7 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
             v-if="m.fixa"
             type="button"
             class="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            :aria-label="`Não é conta fixa: ${m.titulo}`"
             @click="emit('naoEhFixa', m.fixa)"
           >
             Não é fixa
@@ -167,5 +170,5 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
       <p v-if="doDia && !doDia.itens.length && !doDia.marcas.length" class="py-2 text-sm text-muted-foreground">Nada neste dia.</p>
       <p v-else-if="!doDia && !(conta.situacao === 'fechado' ? maiores : queVem).length" class="py-2 text-sm text-muted-foreground">Nada com data marcada.</p>
     </div>
-  </section>
+  </div>
 </template>

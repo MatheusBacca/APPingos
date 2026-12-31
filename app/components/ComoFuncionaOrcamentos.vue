@@ -24,15 +24,15 @@ const SECOES = [
   },
   {
     titulo: 'Bem, Atenção ou Mal',
-    texto: 'Compara como o mês deve fechar com o seu limite: as saídas do planejamento ativo em "Meu mês", a soma das contribuições em "Casal". Até o limite vai bem; até 10% acima, atenção; daí em diante, mal. Sem planejamento, o limite é a média dos três últimos meses. Quando o seu mês piora, chega um aviso no sino.',
+    texto: 'É a cor dos valores de "Gasto até agora" e "Deve fechar em": verde vai bem, amarelo pede atenção, vermelho vai mal. Compara como o mês deve fechar com o seu limite: as saídas do planejamento ativo em "Meu mês", a soma das contribuições em "Casal". Até o limite vai bem; até 10% acima, atenção; daí em diante, mal. Sem planejamento, o limite é a média dos três últimos meses. Quando o seu mês piora, chega um aviso no sino.',
   },
   {
     titulo: 'Como o mês deve fechar',
-    texto: 'É o que já foi gasto, mais as contas fixas que ainda não vieram, as compras previstas e o seu dia a dia (a média por dia dos últimos 90 dias, pelos dias que faltam). O que está na caixa de entrada conta inteiro em "Meu mês" até você dar um destino. A contribuição ao casal não entra: a sua parte real das compras já está no gasto.',
+    texto: 'É o que já foi gasto, mais as contas fixas que ainda não vieram, as compras previstas e o seu dia a dia (a média por dia dos últimos 90 dias, pelos dias que faltam). O que está na caixa de entrada conta inteiro em "Meu mês" até você dar um destino. Aplicação e resgate não são gasto, mesmo classificados como pessoais. A contribuição ao casal não entra: a sua parte real das compras já está no gasto.',
   },
   {
     titulo: 'Calendário',
-    texto: 'Quanto mais forte a cor, maior o gasto do dia. As marcas mostram contas fixas esperadas, compras previstas, salário e quando cada fatura fecha e vence. Conta fixa é a que se repetiu todo mês nos últimos três, em dia e valor parecidos; se uma não for, toque em "Não é fixa". Parcela de compra antiga aparece no dia 1.',
+    texto: 'Os dias do mês escolhido no gráfico de cima. Quanto mais forte a cor, maior o gasto; toque em um dia para ver o que tem nele. As marcas mostram contas fixas esperadas, compras previstas, salário e quando cada fatura fecha e vence. Conta fixa é a que se repetiu todo mês nos últimos três, em dia e valor parecidos; se uma não for, toque em "Não é fixa". Parcela de compra antiga aparece no dia 1.',
   },
   {
     titulo: 'Mês a mês',

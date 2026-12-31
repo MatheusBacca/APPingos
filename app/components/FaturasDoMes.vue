@@ -13,13 +13,16 @@ const props = defineProps<{
   competencia: string
   faturas: Array<{ id: string, nome: string, banco: string, fatura: FaturaDoMes }>
   carregando: boolean
+  erro: boolean
   temCartao: boolean
 }>()
 
 const { dinheiro } = useValoresOcultos()
 
 const total = computed(() => props.faturas.reduce((s, f) => s + f.fatura.total, 0))
-const minha = computed(() => props.faturas.reduce((s, f) => s + f.fatura.minhaParte, 0))
+/** Se falta a parte de uma, a soma diria menos do que é. */
+const minha = computed(() => props.faturas.reduce<number | null>(
+  (s, f) => (s === null || f.fatura.minhaParte === null ? null : s + f.fatura.minhaParte), 0))
 
 const diaEMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
@@ -45,7 +48,7 @@ function situacao(f: FaturaDoMes): string {
 
     <div v-if="carregando" class="mt-3 h-24 animate-pulse rounded-md bg-muted" />
     <template v-else-if="faturas.length">
-      <p class="text-xs text-muted-foreground">Sua parte: {{ dinheiro(minha) }}</p>
+      <p v-if="minha !== null" class="text-xs text-muted-foreground">Sua parte: {{ dinheiro(minha) }}</p>
       <ul class="mt-2 divide-y">
         <li v-for="f in faturas" :key="f.id" class="flex items-start gap-3 py-2.5 last:pb-0">
           <SeloDoBanco :banco="f.banco" tamanho="sm" />
@@ -58,13 +61,14 @@ function situacao(f: FaturaDoMes): string {
           </div>
           <div class="shrink-0 text-right">
             <p class="text-sm tabular-nums">{{ dinheiro(f.fatura.total) }}</p>
-            <p class="text-xs tabular-nums text-muted-foreground">sua parte {{ dinheiro(f.fatura.minhaParte) }}</p>
+            <p v-if="f.fatura.minhaParte !== null" class="text-xs tabular-nums text-muted-foreground">sua parte {{ dinheiro(f.fatura.minhaParte) }}</p>
           </div>
         </li>
       </ul>
     </template>
     <p v-else class="mt-2 text-sm text-muted-foreground">
-      <template v-if="temCartao">Nenhuma fatura conhecida neste mês.</template>
+      <template v-if="erro">Não deu para carregar as faturas agora.</template>
+      <template v-else-if="temCartao">Nenhuma fatura conhecida neste mês.</template>
       <template v-else>
         Conecte um banco para acompanhar as faturas.
         <NuxtLink to="/orcamentos/open-finance/contas" class="text-primary underline-offset-2 hover:underline">Conectar</NuxtLink>

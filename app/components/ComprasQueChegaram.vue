@@ -45,8 +45,8 @@ async function voltar(id: string, nome: string) {
             {{ p.ligada_sozinha ? 'Reconhecida pelo valor e pela loja' : 'Confirmada na tela' }}, {{ quandoFoi(p.ligada_em!, hoje) }}. Previsto: {{ dinheiro(Number(p.valor)) }}.
           </p>
         </div>
-        <!-- A compra criada pela ligação volta para a caixa de quem pagou: só essa pessoa desfaz. -->
-        <Button v-if="!p.compra_criada || p.ligada_por === eu" size="sm" variant="outline" :disabled="desfazer.isPending.value" @click="voltar(p.id, p.descricao)">
+        <!-- O lançamento volta para a caixa de quem pagou: só essa pessoa desfaz. -->
+        <Button v-if="(!p.compra_criada && !p.transacao_id) || p.ligada_por === eu" size="sm" variant="outline" :disabled="desfazer.isPending.value" @click="voltar(p.id, p.descricao)">
           Desfazer
         </Button>
       </li>

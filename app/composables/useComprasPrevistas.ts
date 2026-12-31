@@ -6,7 +6,7 @@
  * porque `useContaDoMes` lê daqui.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import type { QueryClient } from '@tanstack/vue-query'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import type { AjusteDeFixa, ItemDaConta } from '~/lib/conta-do-mes'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 
@@ -24,6 +24,7 @@ export interface CompraPrevistaDoBanco {
   recusadas: string[]
   compra_id: string | null
   compra_criada: boolean
+  transacao_id: string | null
   ligada_por: string | null
   ligada_em: string | null
   ligada_sozinha: boolean
@@ -43,7 +44,7 @@ export function useComprasPrevistas() {
         .from('compra_prevista')
         .select(`
           id, space_id, interesse_id, descricao, valor, parcelas, competencia, dia_sugerido, estado, created_at,
-          recusadas, compra_id, compra_criada, ligada_por, ligada_em, ligada_sozinha,
+          recusadas, compra_id, compra_criada, transacao_id, ligada_por, ligada_em, ligada_sozinha,
           interesse:interesse(agrupamentos:interesse_agrupamento(produtos:interesse_produto(loja)))
         `)
         .order('competencia')
@@ -51,13 +52,6 @@ export function useComprasPrevistas() {
       return (data ?? []) as unknown as CompraPrevistaDoBanco[]
     },
   })
-}
-
-/** Ligar e desfazer mexem no extrato, nas compras, no acerto e no interesse. */
-function invalidarTudoDaCompra(queryClient: QueryClient) {
-  return Promise.all([
-    ['compras-previstas'], ['interesses'], ['caixa-de-entrada'], ['cartoes'], ['open-finance-novidades'], ['space'],
-  ].map(queryKey => queryClient.invalidateQueries({ queryKey })))
 }
 
 /** "É esta": a transação da caixa vira a compra, ou a compra que já existe é ligada. */
@@ -73,7 +67,7 @@ export function useLigarPrevista() {
       })
       if (error) throw new Error(error.message)
     },
-    onSettled: () => invalidarTudoDaCompra(queryClient),
+    onSettled: () => invalidarContaDoMes(queryClient),
   })
 }
 
@@ -83,9 +77,8 @@ export function useRecusarLigacao() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ prevista, itemId }: { prevista: Pick<CompraPrevistaDoBanco, 'id' | 'recusadas'>, itemId: string }) => {
-      const { error } = await supabase.from('compra_prevista')
-        .update({ recusadas: [...prevista.recusadas, itemId] }).eq('id', prevista.id)
+    mutationFn: async ({ prevista, itemId }: { prevista: Pick<CompraPrevistaDoBanco, 'id'>, itemId: string }) => {
+      const { error } = await supabase.rpc('recusar_compra_prevista', { p_prevista: prevista.id, p_item: itemId })
       if (error) throw error
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['compras-previstas'] }),
@@ -101,7 +94,7 @@ export function useDesfazerLigacao() {
       const { error } = await supabase.rpc('desfazer_compra_prevista', { p_prevista: previstaId })
       if (error) throw new Error(error.message)
     },
-    onSettled: () => invalidarTudoDaCompra(queryClient),
+    onSettled: () => invalidarContaDoMes(queryClient),
   })
 }
 

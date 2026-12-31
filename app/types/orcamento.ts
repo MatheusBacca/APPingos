@@ -43,6 +43,8 @@ export interface CompraDoMes {
   valor: number
   /** Quando a compra foi lançada — é o que diz se ela entrou depois de o mês ser marcado como pago. */
   created_at?: string
+  /** Aplicação ou resgate, pelo que o banco diz: aparece à parte e não soma como gasto. */
+  aplicacao?: boolean
 }
 
 export interface NovaCompra {

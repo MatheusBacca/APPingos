@@ -93,7 +93,7 @@ export function useProjecoesDoMes(competencia: MaybeRefOrGetter<string>) {
   const { data: comprasDoCasal } = useComprasDoMes(competencia, espacoCasal)
   const { data: aportesDoCasal } = useAportesDoMes(espacoCasal, competencia)
   // As contribuições do espaço da visão Casal, que pode não ser o aberto (ver `useContaDoMes`).
-  const { data: contribuicoes, isPending: carregandoContribuicoes } = useContribuicoesDoEspaco(
+  const { data: contribuicoes, isPending: carregandoContribuicoes, isError: erroContribuicoes } = useContribuicoesDoEspaco(
     computed(() => espacoDoCasal.value?.id ?? null),
   )
 
@@ -105,7 +105,7 @@ export function useProjecoesDoMes(competencia: MaybeRefOrGetter<string>) {
 
   // ---- O selo: a projeção contra a régua de cada visão ----------------------------
 
-  const { data: meusPlanos, isPending: carregandoPlanos } = usePlanejamentosDe(eu)
+  const { data: meusPlanos, isPending: carregandoPlanos, isError: erroPlanos } = usePlanejamentosDe(eu)
   const planoAtivo = computed(() => meusPlanos.value?.find(p => p.ativo) ?? null)
 
   /** Sem a régua escolhida, vale a média dos últimos três meses — e a tela diz qual é. */
@@ -126,8 +126,12 @@ export function useProjecoesDoMes(competencia: MaybeRefOrGetter<string>) {
   /** O que deve sobrar no fim do mês — a sobra de agora está em `meuMes.sobra`. */
   const sobraPrevista = computed(() => sobraDoMes(salario.value, meuGasto.value.projecao, meusAportes.value))
 
+  /** Falhou alguma leitura que diz se o mês cabe: a tela não pode afirmar "você não tem". */
+  const erro = computed(() => rendaAtual.isError.value || erroPlanos.value || (!!espacoDoCasal.value && erroContribuicoes.value))
+
   return {
     conta,
+    erro,
     planoAtivo,
     carregandoPlanos,
     minhaRegua,

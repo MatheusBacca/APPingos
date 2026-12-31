@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { assinaturaDe, contasFixas, criarConta, diaDoItem, itemDaCompra, itensDaCaixaNaConta, parcelaPrevista, pesoNaCaixa, seloDoMes, simularCompra, sobraDoMes } from '~/lib/conta-do-mes'
 import type { CompraPrevista, ItemDaConta, TransacaoParaConta } from '~/lib/conta-do-mes'
+import { ligacoesPossiveis } from '~/lib/ligar-previstas'
 import { competenciaDaTransacao, normalizarTransacao } from '~/lib/importacao-bancaria'
 
 const EU = 'eu'
@@ -19,6 +20,7 @@ let n = 0
 function compra(d: {
   valor: number, data: string, competencia?: string, espaco?: string, nome?: string,
   pesos?: Record<string, number>, numero?: number, parcelas?: number, eu?: string
+  aplicacao?: boolean
 }): ItemDaConta {
   const espaco = d.espaco ?? CASAL
   const pesos = d.pesos ?? (espaco === PESSOAL ? { [EU]: 1 } : { [EU]: 1, [ELA]: 1 })
@@ -29,6 +31,7 @@ function compra(d: {
       descricao: d.nome ?? `Compra ${n}`,
       data_compra: d.data,
       parcelas: d.parcelas ?? 1,
+      aplicacao: d.aplicacao,
       participantes: Object.entries(pesos).map(([user_id, peso]) => ({ user_id, peso })),
     },
     { competencia: d.competencia ?? `${d.data.slice(0, 7)}-01`, numero: d.numero ?? 1, valor: d.valor },
@@ -111,9 +114,42 @@ describe('a caixa de entrada', () => {
       expect(pesoNaCaixa(transacao({ valor: 10, motivo_exclusao }))).toBeNull()
     }
     expect(pesoNaCaixa(transacao({ valor: 10, destino: 'ignorada' }))).toBeNull()
-    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'APLICACAO RDB' }))).toBeNull()
-    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'Resgate CDB', sentido: 'entrada' }))).toBeNull()
-    expect(pesoNaCaixa(transacao({ valor: 10, categoria_pluggy: 'Investments' }))).toBeNull()
+    const conta = { tipo: 'conta' }
+    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'APLICACAO RDB', conta }))).toBeNull()
+    expect(pesoNaCaixa(transacao({ valor: 10, descricao: 'Resgate CDB', sentido: 'entrada', conta }))).toBeNull()
+    expect(pesoNaCaixa(transacao({ valor: 10, categoria_pluggy: 'Investments', conta }))).toBeNull()
+  })
+
+  it('no cartão, "caixinha" é uma loja, não uma aplicação', () => {
+    expect(pesoNaCaixa(transacao({ valor: 90, descricao: 'CAIXINHA DE SOM JBL' }))).toBe(90)
+  })
+
+  describe('aplicação classificada como compra pessoal', () => {
+    it('não pesa no mês, no ritmo nem nas contas fixas', () => {
+      const itens = ['2026-10-10', '2026-11-10', '2026-12-10'].map(data =>
+        compra({ valor: 500, data, espaco: PESSOAL, nome: 'Aplicação RDB', aplicacao: true }))
+      const minha = meu([...itens, compra({ valor: 40, data: '2026-12-10', espaco: PESSOAL })])
+      expect(minha.mes(DEZ).gasto).toBe(40)
+      expect(minha.fixas).toEqual([])
+      expect(minha.ritmoDiario).toBeLessThan(2)
+    })
+
+    it('vale a marca do banco, e não o nome', () => {
+      expect(compra({ valor: 500, data: '2026-12-10', espaco: PESSOAL, nome: 'Reserva', aplicacao: true }).minhaParte).toBe(0)
+      expect(compra({ valor: 90, data: '2026-12-10', espaco: PESSOAL, nome: 'Caixinha de som' }).minhaParte).toBe(90)
+    })
+
+    it('não é confundida com uma compra prevista do mesmo valor', () => {
+      const prevista = { id: 'p', spaceId: PESSOAL, descricao: 'Reserva', valor: 3000, criadaEm: '2026-12-01', lojas: [], recusadas: [] }
+      const item = compra({ valor: 3000, data: '2026-12-10', espaco: PESSOAL, nome: 'Reserva', aplicacao: true })
+      expect(ligacoesPossiveis([prevista], [item])).toEqual({ certas: [], duvidas: [] })
+    })
+
+    it('no espaço do casal não muda nada: os dois veem o mesmo número', () => {
+      const itens = [compra({ valor: 100, data: '2026-12-10', aplicacao: true })]
+      expect(meu(itens).mes(DEZ).gasto).toBe(50)
+      expect(casal(itens).mes(DEZ).gasto).toBe(100)
+    })
   })
 
   it('estorno no cartão desconta; dinheiro que entra na conta corrente é renda, não desconto', () => {
@@ -214,6 +250,18 @@ describe('contas fixas', () => {
     expect(contasFixas(itens, [{ ...base, fixa: false }], HOJE)).toEqual([])
     const [nova] = contasFixas([], [{ ...base, assinatura: 'academia', descricao: 'Academia', fixa: true, valor: 99.9, dia: 5 }], HOJE)
     expect(nova).toMatchObject({ valor: 99.9, dia: 5, minhaFracao: 1, ajustada: true })
+  })
+})
+
+describe('um lançamento na caixa paga uma conta fixa só', () => {
+  it('a Netflix que veio não faz sumir o Spotify de preço parecido', () => {
+    const fixa = (nome: string, valor: number, dia: string) => ['2026-09', '2026-10', '2026-11'].map(m =>
+      compra({ valor, data: `${m}-${dia}`, espaco: PESSOAL, nome }))
+    const itens = [...fixa('Netflix', 50, '20'), ...fixa('Spotify', 51, '22')]
+    const veio = itensDaCaixaNaConta([transacao({ valor: 50, data: '2026-12-15', descricao: 'NETFLIX.COM' })], PESSOAL)
+    expect(meu([...itens, ...veio]).mes(DEZ).fixasQueFaltam.map(f => f.descricao)).toEqual(['Spotify'])
+    const semNome = itensDaCaixaNaConta([transacao({ valor: 50, data: '2026-12-18', descricao: 'EBANX' })], PESSOAL)
+    expect(meu([...itens, ...semNome]).mes(DEZ).fixasQueFaltam).toHaveLength(1)
   })
 })
 

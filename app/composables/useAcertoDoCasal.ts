@@ -55,6 +55,8 @@ export function useAcertoDoCasal(
 
   return {
     acerto,
+    erro: computed(() => membros.isError.value || compras.value.erro || comprasAntes.value.erro
+      || acertados.isError.value || acertadosAntes.isError.value),
     carregando: computed(() => ids.value.length > 0 && (
       membros.isPending.value || compras.value.carregando || comprasAntes.value.carregando
       || acertados.isPending.value || acertadosAntes.isPending.value)),

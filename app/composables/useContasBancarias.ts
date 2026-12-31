@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useUsuarioId } from '~/composables/useUsuarioId'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import type { CartaoDoFinal, DestinoCartao, DestinoConta } from '~/lib/contas-bancarias'
 
 export interface ContaBancaria {
@@ -194,7 +195,11 @@ export function useDesconectarBanco() {
       const { error } = await supabase.from('conexao_bancaria').delete().eq('id', id)
       if (error) throw error
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [CHAVE] }),
+    // O extrato vai junto: a caixa, as faturas e o mês mudam.
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: [CHAVE] }),
+      invalidarContaDoMes(queryClient),
+    ]),
   })
 }
 
@@ -243,7 +248,7 @@ export function useSincronizacaoInicial() {
     },
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: [CHAVE] }),
-      queryClient.invalidateQueries({ queryKey: ['caixa-de-entrada'] }),
+      invalidarContaDoMes(queryClient),
     ]),
   })
 }

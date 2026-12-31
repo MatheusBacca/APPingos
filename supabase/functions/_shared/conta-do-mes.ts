@@ -85,6 +85,8 @@ export interface ItemDaConta {
   assinatura: string
   /** O banco ainda não confirmou: conta no mês, mas não serve para ligar a nada. */
   pendente?: boolean
+  /** Mudou de lugar, não foi gasto: não pesa e não pode ser uma compra prevista. */
+  aplicacao?: boolean
 }
 
 /** "NETFLIX.COM 08/12" e "Netflix com" são a mesma conta. */
@@ -107,6 +109,8 @@ export interface CompraParaConta {
   parcelas: number
   participantes: ReadonlyArray<{ user_id: string, peso: number }>
   categoria?: { nome: string, cor?: string | null } | null
+  /** No banco foi aplicação ou resgate: quem marca é o banco de dados (ver `ehAplicacao`). */
+  aplicacao?: boolean
 }
 
 export interface ParcelaParaConta {
@@ -122,7 +126,23 @@ export function fracaoDaPessoa(participantes: ReadonlyArray<{ user_id: string, p
   return Number(participantes.find(p => p.user_id === eu)?.peso ?? 0) / soma
 }
 
-/** Uma parcela de uma compra lançada. No espaço pessoal, é inteira de quem olha. */
+/**
+ * A compra pessoal que, no banco, foi aplicação ou resgate: quem a classificou na
+ * caixa como "Pessoal" não gastou, só mudou o dinheiro de lugar.
+ *
+ * A marca é `compra.aplicacao`, mantida por gatilho a partir do lançamento da conta
+ * corrente (`recalcular_aplicacao`), e não do nome da compra: "Caixinha de som" é
+ * gasto. Só no espaço pessoal: no do casal, os dois precisam ver o mesmo número.
+ */
+export function ehAplicacao(compra: Pick<CompraParaConta, 'space_id' | 'aplicacao'>, espacoPessoalId: string | null): boolean {
+  return !!compra.aplicacao && !!espacoPessoalId && compra.space_id === espacoPessoalId
+}
+
+/**
+ * Uma parcela de uma compra lançada. No espaço pessoal, é inteira de quem olha —
+ * menos a aplicação, que não pesa nada: sem parte minha, ela sai do mês, do ritmo e
+ * das contas fixas.
+ */
 export function itemDaCompra(
   compra: CompraParaConta,
   parcela: ParcelaParaConta,
@@ -131,6 +151,7 @@ export function itemDaCompra(
 ): ItemDaConta {
   const valor = Number(parcela.valor)
   const pessoal = !!espacoPessoalId && compra.space_id === espacoPessoalId
+  const aplicacao = ehAplicacao(compra, espacoPessoalId)
   return {
     chave: `${compra.id}:${parcela.numero}`,
     origem: 'compra',
@@ -140,12 +161,13 @@ export function itemDaCompra(
     categoria: compra.categoria?.nome ?? null,
     cor: compra.categoria?.cor ?? null,
     valor,
-    minhaParte: pessoal ? valor : valor * fracaoDaPessoa(compra.participantes, eu),
+    minhaParte: aplicacao ? 0 : pessoal ? valor : valor * fracaoDaPessoa(compra.participantes, eu),
     data: compra.data_compra,
     competencia: parcela.competencia,
     numero: parcela.numero,
     parcelas: compra.parcelas,
     assinatura: assinaturaDe(compra.descricao),
+    ...(aplicacao ? { aplicacao } : {}),
   }
 }
 
@@ -168,7 +190,10 @@ export interface TransacaoParaConta {
   conta: { tipo: string } | null
 }
 
-/** Se a transação parece aplicação ou resgate — dinheiro que muda de lugar, não gasto. */
+/**
+ * Se a transação parece aplicação ou resgate — dinheiro que muda de lugar, não gasto.
+ * A mesma régua está no banco (`parece_aplicacao`): mudar uma é mudar a outra.
+ */
 export function pareceAplicacao(t: { descricao: string, categoria_pluggy?: string | null }): boolean {
   if (/^investments?$/i.test(t.categoria_pluggy ?? '')) return true
   return /\b(aplica[cç][aã]o|resgate|rdb|cdb|caixinha|investimento|tesouro|lci|lca)\b/i.test(t.descricao)
@@ -182,7 +207,9 @@ export function pareceAplicacao(t: { descricao: string, categoria_pluggy?: strin
  * na conta corrente é dinheiro chegando, e isso é renda.
  */
 export function pesoNaCaixa(t: TransacaoParaConta): number | null {
-  if (t.destino !== null || t.motivo_exclusao || pareceAplicacao(t)) return null
+  if (t.destino !== null || t.motivo_exclusao) return null
+  // No cartão não se aplica nada: "CAIXINHA DE SOM" lá é gasto.
+  if (t.conta?.tipo !== 'cartao' && pareceAplicacao(t)) return null
   if (t.sentido === 'saida') return Number(t.valor)
   return t.conta?.tipo === 'cartao' ? -Number(t.valor) : null
 }
@@ -351,17 +378,23 @@ export function contasFixas(itens: ReadonlyArray<ItemDaConta>, ajustes: Readonly
 }
 
 /**
- * Se a conta fixa já veio naquele mês. Pelo nome; ou, para o que ainda está na
- * caixa com o nome que o banco deu ("VIVO SP" para a "Internet" de sempre), pelo
- * valor quase igual em dia próximo — senão ela contaria duas vezes.
+ * As contas fixas que ainda não vieram naquele mês. Vieram pelo nome; ou, para o que
+ * ainda está na caixa com o nome que o banco deu ("VIVO SP" para a "Internet" de
+ * sempre), pelo valor quase igual em dia próximo — senão contariam duas vezes. Cada
+ * lançamento paga uma só: a Netflix que veio não faz sumir o Spotify do mesmo preço.
  */
-function jaVeio(fixa: ContaFixa, doMes: ReadonlyArray<ItemDaConta>): boolean {
-  return doMes.some(i =>
-    i.assinatura === fixa.assinatura
-    || (i.origem === 'caixa' && i.parcelas === 1
-      && Math.abs(i.valor - fixa.valor) <= fixa.valor * 0.05
-      && distanciaDeDias(partes(i.data).dia, fixa.dia) <= 5),
-  )
+function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<ItemDaConta>): ContaFixa[] {
+  const nomes = new Set(fixas.map(f => f.assinatura))
+  const semNome = doMes.filter(i => i.origem === 'caixa' && i.parcelas === 1 && !nomes.has(i.assinatura))
+  const usados = new Set<string>()
+  return fixas.filter((f) => {
+    if (doMes.some(i => i.assinatura === f.assinatura)) return false
+    const veio = semNome.find(i => !usados.has(i.chave)
+      && Math.abs(i.valor - f.valor) <= f.valor * 0.05
+      && distanciaDeDias(partes(i.data).dia, f.dia) <= 5)
+    if (veio) usados.add(veio.chave)
+    return !veio
+  })
 }
 
 // ---- Compras previstas --------------------------------------------------------
@@ -443,6 +476,13 @@ const JANELA_DO_RITMO = 90
 /** Com poucos dias de história, dividir por eles faria um gasto só virar rotina. */
 const MINIMO_DE_DIAS = 30
 
+/**
+ * Quantos meses as leituras cobrem, contados de hoje: os de trás dão os 90 dias do
+ * ritmo e das contas fixas; os da frente, o "Mês a mês" e o fim de uma compra longa
+ * simulada. O app e o aviso do servidor usam a mesma, ou dariam números diferentes.
+ */
+export const JANELA_DA_CONTA = { antes: 4, depois: 36 }
+
 export function criarConta(dados: DadosDaConta, visao: Visao) {
   const { hoje } = dados
   const corrente = ancora(hoje)
@@ -486,8 +526,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
 
     const fixasQueFaltam = situacao === 'fechado'
       ? []
-      : fixas
-          .filter(f => !jaVeio(f, doMes))
+      : fixasQueNaoVieram(fixas, doMes)
           .map(f => ({ ...f, peso: pesoDaFixa(f), data: diaNaCompetencia(competencia, f.dia) }))
 
     // Mês encerrado não tem previsão: a compra aconteceu (e está nos itens) ou não.

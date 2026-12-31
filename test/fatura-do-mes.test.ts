@@ -42,6 +42,13 @@ describe('faturaDoMes', () => {
     expect(f).toMatchObject({ estado: 'fechada', total: 999.9, minhaParte: 100, projecao: null })
   })
 
+  it('sem os lançamentos lidos, não diz que a minha parte é zero', () => {
+    const fechadas = [{ pluggy_bill_id: 'b0', vencimento: '2026-08-11', fechamento: '2026-08-04', total: 500 }]
+    const dados = { contaId: 'nu', ciclo, fechadas, lancamentos: [], eu: 'eu', hoje: HOJE, competencia: '2026-07-01' }
+    expect(faturaDoMes({ ...dados, completoDesde: '2026-08-01' })).toMatchObject({ total: 500, minhaParte: null })
+    expect(faturaDoMes({ ...dados, completoDesde: '2026-07-01' })).toMatchObject({ total: 500, minhaParte: 0 })
+  })
+
   it('à frente, só as parcelas que ainda faltam, com as datas do ciclo', () => {
     const itens = [lanc({ valor: 100, parcela_numero: 2, parcelas_total: 3 }), lanc({ valor: 50 })]
     expect(fatura('2027-01-01', itens)).toMatchObject({ estado: 'futura', total: 100, vencimento: '2027-02-11' })

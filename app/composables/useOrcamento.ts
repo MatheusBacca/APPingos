@@ -2,6 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/vue
 import type { MaybeRefOrGetter } from 'vue'
 import { partesDaData, somarMeses, ultimoDiaDoMes } from '@/lib/datas'
 import { parteDe } from '~/types/orcamento'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import type { CorCategoria, Database } from '~/types/database.types'
 import type { Json } from '~/types/database.generated'
 import type { Categoria, CompraDoMes, NovaCompra, Participante } from '~/types/orcamento'
@@ -11,7 +12,7 @@ import { useSpaceStore } from '~/stores/space'
 
 const SELECT_COMPRA = `
   id, space_id, descricao, valor_total, data_compra, competencia_inicial, parcelas,
-  pago_por, registrado_por, created_at,
+  pago_por, registrado_por, created_at, aplicacao,
   categoria:categoria(id, nome, cor),
   participantes:compra_participante(user_id, peso, informado_como)
 `
@@ -71,6 +72,7 @@ export function useComprasDosEspacos(competencia: MaybeRefOrGetter<string>, espa
     combine: resultados => ({
       porEspaco: new Map(toValue(espacos).map((id, i) => [id, resultados[i]?.data ?? []])),
       carregando: resultados.some(r => r.isPending),
+      erro: resultados.some(r => r.isError),
     }),
   })
 }
@@ -150,7 +152,7 @@ export interface ParcelaLida {
   competencia: string
   numero: number
   valor: number
-  compra: Pick<CompraDoMes, 'id' | 'space_id' | 'descricao' | 'data_compra' | 'parcelas' | 'participantes' | 'categoria'>
+  compra: Pick<CompraDoMes, 'id' | 'space_id' | 'descricao' | 'data_compra' | 'parcelas' | 'participantes' | 'categoria' | 'aplicacao'>
 }
 
 /** O teto de linhas por resposta do PostgREST. */
@@ -252,16 +254,19 @@ export function useSerieMensal(
       // O rateio não está na view — só as compras envolvidas trazem os pesos.
       const ids = [...new Set((parcelas ?? []).map(p => p.compra_id).filter(Boolean))] as string[]
       const pesos = new Map<string, Participante[]>()
+      // Aplicação não é gasto (`ehAplicacao`): não entra nas barras.
+      const aplicacoes = new Set<string>()
 
       if (ids.length) {
         const { data: compras, error: erroCompras } = await supabase
           .from('compra')
-          .select('id, participantes:compra_participante(user_id, peso, informado_como)')
+          .select('id, aplicacao, participantes:compra_participante(user_id, peso, informado_como)')
           .in('id', ids)
 
         if (erroCompras) throw erroCompras
 
-        for (const c of (compras ?? []) as unknown as Array<{ id: string, participantes: Participante[] }>) {
+        for (const c of (compras ?? []) as unknown as Array<{ id: string, aplicacao: boolean, participantes: Participante[] }>) {
+            if (c.aplicacao) aplicacoes.add(c.id)
           pesos.set(c.id, c.participantes ?? [])
         }
       }
@@ -274,7 +279,7 @@ export function useSerieMensal(
 
       for (const parcela of parcelas ?? []) {
         const ponto = acumulado.get(parcela.competencia as string)
-        if (!ponto) continue
+        if (!ponto || aplicacoes.has(parcela.compra_id as string)) continue
         const valor = Number(parcela.valor ?? 0)
         ponto.total += valor
         ponto.minhaParte += parteDe(pesos.get(parcela.compra_id as string) ?? [], usuarioId.value ?? '', valor)
@@ -320,6 +325,7 @@ export function useSerieSemanal(competencia: MaybeRefOrGetter<string>, espaco?: 
         .from('compra')
         .select('valor_total, data_compra, participantes:compra_participante(user_id, peso, informado_como)')
         .eq('space_id', spaceId)
+        .eq('aplicacao', false)
         .gte('data_compra', mes)
         .lte('data_compra', fimDoMes)
 
@@ -491,6 +497,7 @@ export function useRegistrarCompra(espaco?: Espaco) {
  */
 export function useAtualizarCompra(espaco?: Espaco) {
   const supabase = useSupabaseClient()
+  const queryClient = useQueryClient()
 
   return useEspacoMutation<NovaCompra & { id: string }, void>(
     alvoOuAtivo(espaco),
@@ -508,16 +515,15 @@ export function useAtualizarCompra(espaco?: Espaco) {
         p_categoria_cor: compra.categoria_cor ?? undefined,
       })
       if (error) throw error
+      // O rateio muda a minha parte na fatura; o valor e a data, a compra prevista.
+      void invalidarContaDoMes(queryClient)
     },
     [['orcamento']],
   )
 }
 
 /**
- * Remover recebe a compra inteira, e não o id, por um motivo só: a linha carrega
- * o `space_id`, e é ele que diz qual cache limpar. Uma compra pessoal removida
- * de dentro do espaço do casal invalidaria a gaveta errada se a mutation
- * assumisse o espaço ativo — e continuaria na tela até um F5.
+ * Remover recebe a compra inteira, e não o id: quem chama a mostra na confirmação.
  */
 export function useRemoverCompra() {
   const supabase = useSupabaseClient()
@@ -528,8 +534,8 @@ export function useRemoverCompra() {
       const { error } = await supabase.from('compra').delete().eq('id', compra.id)
       if (error) throw error
     },
-    onSuccess: (_dado, compra) =>
-      queryClient.invalidateQueries({ queryKey: ['space', compra.space_id, 'orcamento'] }),
+    // Veio do extrato? O lançamento volta para a caixa, e a fatura e a previsão mudam junto.
+    onSuccess: () => invalidarContaDoMes(queryClient),
   })
 }
 
@@ -547,11 +553,11 @@ export function useDefinirCorCategoria() {
 }
 
 /**
- * Mover uma compra entre o pessoal e o compartilhado (`mover_compra`).
+ * Mover uma compra entre o pessoal e o compartilhado (`reclassificar_compra`).
  *
- * A RPC apaga e recria — o id muda, e por isso a mutation devolve o novo. As
- * duas gavetas são invalidadas: a compra some de uma e aparece na outra, e limpar
- * só a de destino deixaria a cópia velha na tela até um F5.
+ * A RPC apaga e recria — o id muda, e por isso a mutation devolve o novo. É a que
+ * leva junto o lançamento do banco: com `mover_compra` ele voltaria para a caixa, e
+ * o mesmo gasto contaria duas vezes em "Meu mês".
  *
  * `participantes` aponta para membros do DESTINO: `rateioIgual()` para o espaço,
  * você com peso 1 para o pessoal.
@@ -566,7 +572,7 @@ export function useMoverCompra() {
       destino: string
       participantes: Participante[]
     }) => {
-      const { data, error } = await supabase.rpc('mover_compra', {
+      const { data, error } = await supabase.rpc('reclassificar_compra', {
         p_compra: compra.id,
         p_space_destino: destino,
         p_participantes: participantes as unknown as Json,
@@ -574,9 +580,6 @@ export function useMoverCompra() {
       if (error) throw error
       return data as unknown as string
     },
-    onSuccess: (_novo, { compra, destino }) => Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['space', compra.space_id, 'orcamento'] }),
-      queryClient.invalidateQueries({ queryKey: ['space', destino, 'orcamento'] }),
-    ]),
+    onSuccess: () => invalidarContaDoMes(queryClient),
   })
 }

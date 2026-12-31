@@ -173,7 +173,7 @@ export const useResumoOrcamentos: UsarResumo = () => {
    * gastei este mês" é a pergunta que esta linha responde.
    */
   const corrente = primeiroDoMes(hoje)
-  const { meuGasto } = useContaDoMes(corrente)
+  const { meuGasto, carregando: carregandoConta, erro: erroNaConta } = useContaDoMes(corrente)
 
   // Só num espaço de casal: cartão "do casal" nunca aponta para o pessoal.
   const store = useSpaceStore()
@@ -187,7 +187,8 @@ export const useResumoOrcamentos: UsarResumo = () => {
     return [
       linhaDoMes(meses.value[0], comprasA.value ?? [], ids, eu),
       linhaDoMes(meses.value[1], comprasB.value ?? [], ids, eu),
-      ligado.value ? linhaDoMeuMes(meuGasto.value) : null,
+      // Pela metade, o número engana mais do que a falta dele.
+      ligado.value && !carregandoConta.value && !erroNaConta.value ? linhaDoMeuMes(meuGasto.value) : null,
       linhaAClassificar(corrente, aClassificar.value ?? []),
     ].filter((linha): linha is LinhaResumo => linha !== null)
   })

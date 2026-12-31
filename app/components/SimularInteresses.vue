@@ -37,7 +37,7 @@ export interface Simulacao {
 const props = defineProps<{
   interesses: InteresseComAgrupamentos[]
   previstas: CompraPrevistaDoBanco[]
-  /** A conta da visão aberta, já sem a previsão do interesse que se está simulando. */
+  /** A conta da visão aberta, sem a previsão do interesse aberto: é nela que se vê se ele cabe. */
   conta: Pick<Conta, 'mes'>
   regua: number | null
   meses: string[]
@@ -46,6 +46,8 @@ const props = defineProps<{
   /** A fração de cada espaço que pesa na visão. */
   fracaoDe: (spaceId: string) => number
   nomeDoEspaco: (spaceId: string) => string | null
+  carregando: boolean
+  erro: boolean
 }>()
 
 const simulacao = defineModel<Simulacao | null>({ required: true })
@@ -69,9 +71,12 @@ const linhas = computed(() => props.interesses.map((i) => {
     precoNovo: prevista && agora !== null && Math.abs(agora - Number(prevista.valor)) >= 0.01 ? agora : null,
   }
 }).sort((a, b) => (a.prevista?.competencia ?? '9').localeCompare(b.prevista?.competencia ?? '9')))
-const visiveis = computed(() => (mostrarTodos.value ? linhas.value : linhas.value.slice(0, TODOS)))
 
 const aberta = computed(() => linhas.value.find(l => l.interesse.id === simulacao.value?.interesseId) ?? null)
+/** A linha aberta não some ao recolher: a simulação dela está na tela inteira. */
+const visiveis = computed(() => linhas.value.filter((l, i) => mostrarTodos.value || i < TODOS || l === aberta.value))
+// Comprado, arquivado ou removido por outra pessoa: sem a linha, a simulação ficaria sem dono.
+watch(aberta, (l) => { if (!l && simulacao.value) simulacao.value = null })
 
 function abrir(l: (typeof linhas.value)[number]) {
   if (simulacao.value?.interesseId === l.interesse.id) {
@@ -276,7 +281,7 @@ async function atualizarPreco(l: (typeof linhas.value)[number]) {
       </li>
     </ul>
     <p v-else class="mt-2 text-sm text-muted-foreground">
-      Nada na lista de interesses por enquanto.
+      {{ erro ? 'Não deu para carregar os interesses agora.' : carregando ? 'Carregando…' : 'Nada na lista de interesses por enquanto.' }}
     </p>
     <button v-if="linhas.length > TODOS" type="button" class="mt-2 text-xs text-primary underline-offset-2 hover:underline" @click="mostrarTodos = !mostrarTodos">
       {{ mostrarTodos ? 'Mostrar menos' : `Mostrar mais ${linhas.length - TODOS}` }}

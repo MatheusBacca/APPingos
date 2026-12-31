@@ -11,10 +11,9 @@ Abrir Orçamentos e saber se o mês está bem, como deve fechar, quanto está em
 
 1. **Seletor de mês** e botão **Meu mês / Casal**. Uma linha resume o selo da outra visão.
 2. **Selo e projeção:** Bem, Atenção ou Mal, quanto deve fechar, gasto até agora, o que ainda deve gastar e a sobra.
-3. **Calendário:** gasto de cada dia pela cor, fechamento e vencimento de faturas, salário, contas fixas e compras previstas. Tocar em um dia lista os itens. No celular, marcadores com a lista embaixo.
-4. **Mês a mês**, abaixo do calendário.
-5. **Faturas** e **Interesses** na coluna ao lado (no celular, depois do Mês a mês).
-6. **Acerto do casal** e **Categorias**, em cartões compactos no fim.
+3. **Mês a mês e calendário, num cartão só** (31/12/2026): em cima, o gráfico dos meses, onde se escolhe um; embaixo, os dias dele, com gasto de cada dia pela cor, fechamento e vencimento de faturas, salário, contas fixas e compras previstas. Tocar em um dia lista os itens. No celular, marcadores com a lista embaixo.
+4. **Faturas** e **Interesses** na coluna ao lado (no celular, depois do calendário).
+5. **Acerto do casal** e **Categorias**, em cartões compactos no fim.
 
 Saldo em contas, metas, outros espaços e movimentações saem do painel e continuam nas telas de detalhe.
 
@@ -25,7 +24,7 @@ Saldo em contas, metas, outros espaços e movimentações saem do painel e conti
 | Gasto do meu mês | Gastos pessoais + minha parte real das compras do casal, de qualquer origem (cartão, Pix, boleto, débito) |
 | Contribuição ao casal | Não entra no meu gasto, porque minha parte já entrou. É a referência da visão Casal, e a diferença entre as duas aparece indicada |
 | Ainda na caixa de entrada | Saída sem destino conta inteira no meu mês até ser classificada, com aviso de quanto é. Não aparece no Casal |
-| Não é gasto | Pagamento de fatura, transferência própria, aplicação, resgate e item ignorado |
+| Não é gasto | Pagamento de fatura, transferência própria, aplicação, resgate e item ignorado. Aplicação classificada como compra pessoal também não: quem diz é o lançamento do banco, gravado em `compra.aplicacao` (31/12/2026) |
 | Selo do meu mês | Projeção contra a soma das saídas do planejamento ativo |
 | Selo do casal | Projeção do gasto do espaço contra a soma das contribuições |
 | Faixas | Bem até a referência, Atenção até 10% acima, Mal depois disso |
@@ -77,9 +76,9 @@ A migration só acrescenta tabela e colunas, então voltar à versão anterior n
 - A conta: `supabase/functions/_shared/conta-do-mes.ts` (app por `useContaDoMes`, servidor por `depois-da-leitura.ts`).
 - "Esta compra é aquela?": `_shared/compras-previstas.ts`. Gravar e desfazer: `ligar_compra_prevista` e `desfazer_compra_prevista`.
 - O aviso: `avisar_selo_piorou`, chamado depois de cada leitura do banco.
-- Verificações SQL em `supabase/verificacoes/`: `compras_previstas_rls`, `ligar_compra_prevista`, `aviso_do_selo`.
+- Verificações SQL em `supabase/verificacoes/`: `compras_previstas_rls`, `ligar_compra_prevista`, `aviso_do_selo`, `aplicacao_nao_e_gasto`.
 
-Publicar pede as três migrations de 26 e 27/12/2026 e um novo deploy da função `sincronizar-pluggy`.
+Publicar pede as quatro migrations de 26, 27 e 31/12/2026 e um novo deploy das funções `enviar-emails` (o texto do aviso) e `sincronizar-pluggy`, nesta ordem.
 
 ## Riscos
 

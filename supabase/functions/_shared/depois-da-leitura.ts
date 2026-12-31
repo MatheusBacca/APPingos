@@ -9,7 +9,7 @@
  * O cliente chega de fora, e não por import, para a mesma função rodar na Edge
  * Function (Deno) e na verificação contra o banco local (Node).
  */
-import { criarConta, itemDaCompra, itensDaCaixaNaConta, seloDoMes } from './conta-do-mes.ts'
+import { criarConta, itemDaCompra, JANELA_DA_CONTA, itensDaCaixaNaConta, seloDoMes } from './conta-do-mes.ts'
 import type { AjusteDeFixa, CompraParaConta, DadosDaConta, TransacaoParaConta } from './conta-do-mes.ts'
 import { ligacoesPossiveis, paraLigar } from './compras-previstas.ts'
 import type { PrevistaLida } from './compras-previstas.ts'
@@ -48,7 +48,7 @@ interface PrevistaDaPessoa extends PrevistaLida {
   compra_id: string | null
 }
 
-/** Os mesmos dados que `useContaDoMes` junta no app, do começo da janela até o mês de hoje. */
+/** Os mesmos dados que `useContaDoMes` junta no app, na mesma janela. */
 export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) {
   const { data: minhas, error } = await banco.from('membership').select('space_id, space:space(id, tipo)').eq('user_id', pessoa)
   if (error) throw new Error(error.message)
@@ -60,7 +60,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
   const [parcelas, caixa, previstas, ajustes, membros] = await Promise.all([
     lerTudo<{ compra_id: string, competencia: string, numero: number, valor: number }>(() => banco
       .from('parcela_mensal').select('compra_id, competencia, numero, valor').in('space_id', ids)
-      .gte('competencia', mesesAntes(hoje, 4)).lte('competencia', mesesAntes(hoje, 0)).order('compra_id').order('numero')),
+      .gte('competencia', mesesAntes(hoje, JANELA_DA_CONTA.antes)).lte('competencia', mesesAntes(hoje, -JANELA_DA_CONTA.depois)).order('compra_id').order('numero')),
     lerTudo<TransacaoParaConta>(() => banco
       .from('transacao_bancaria')
       .select('id, descricao, valor, sentido, data, competencia, destino, motivo_exclusao, parcela_numero, parcelas_total, chave_compra, categoria_pluggy, estabelecimento_nome, contraparte_nome, pendente, conta:conta_bancaria(tipo)')
@@ -78,7 +78,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
   const idsDeCompra = [...new Set(parcelas.map(p => p.compra_id))]
   for (let i = 0; i < idsDeCompra.length; i += 100) {
     const lote = await banco.from('compra')
-      .select('id, space_id, descricao, data_compra, parcelas, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso)')
+      .select('id, space_id, descricao, data_compra, parcelas, aplicacao, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso)')
       .in('id', idsDeCompra.slice(i, i + 100))
     if (lote.error) throw new Error(lote.error.message)
     for (const c of lote.data as CompraParaConta[]) compras.set(c.id, c)

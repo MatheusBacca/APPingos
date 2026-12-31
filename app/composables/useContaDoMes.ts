@@ -8,7 +8,7 @@
 import { useQueries } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
 import { hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
-import { criarConta, itemDaCompra, itensDaCaixaNaConta } from '~/lib/conta-do-mes'
+import { criarConta, itemDaCompra, itensDaCaixaNaConta, JANELA_DA_CONTA } from '~/lib/conta-do-mes'
 import type { CompraParaConta, CompraPrevista, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
 import { ligacoesPossiveis, paraLigar } from '~/lib/ligar-previstas'
 import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
@@ -18,18 +18,12 @@ import { buscarParcelas } from '~/composables/useOrcamento'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { useSpaceStore } from '~/stores/space'
 
-/**
- * Quatro meses para trás cobrem os 90 dias do ritmo e das contas fixas; os da
- * frente, o "Mês a mês". Presa a HOJE, e não ao mês da tela: navegar não refaz a
- * busca nem muda o ritmo.
- */
-export const JANELA_DA_CONTA = { antes: 4, depois: 12 }
-
 export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
   const supabase = useSupabaseClient()
   const store = useSpaceStore()
   const eu = useUsuarioId()
 
+  // Presa a HOJE, e não ao mês da tela: navegar não refaz a busca nem muda o ritmo.
   const hoje = hojeIso()
   const corrente = primeiroDoMes(hoje)
   const inicio = somarMeses(corrente, -JANELA_DA_CONTA.antes)

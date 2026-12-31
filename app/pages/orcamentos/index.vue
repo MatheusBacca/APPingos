@@ -2,7 +2,7 @@
 /**
  * Orçamentos — o mês vai bem ou mal, como deve fechar e o que ainda cabe nele.
  *
- * A tela responde nessa ordem: o selo e a projeção, o calendário, os outros meses;
+ * A tela responde nessa ordem: o selo e a projeção, os meses e os dias do escolhido;
  * ao lado, as faturas. Tudo em duas visões que nunca se somam, "Meu mês" e a do
  * casal, e tudo da conta única (`~/lib/conta-do-mes`), a mesma do Planejamento, de
  * Chico Moedas e do aviso. Ver docs/plano-nova-tela-orcamentos.md.
@@ -65,6 +65,8 @@ const comMes = (caminho: string) => `${caminho}?mes=${mesNaUrl(competencia.value
 
 const {
   conta,
+  erro: erroNasReguas,
+  rendaAtual,
   carregandoPlanos,
   carregandoContribuicoes,
   minhaRegua,
@@ -92,12 +94,14 @@ const simulacao = ref<Simulacao | null>(null)
 watch(visao, () => { simulacao.value = null })
 watch(() => simulacao.value?.competencia, (m) => { if (m) competencia.value = m })
 
-const contaDaVisao = computed(() => {
-  const normal = ehCasal.value ? contaDoCasal.value! : contaMinha.value
+const contaNormal = computed(() => (ehCasal.value ? contaDoCasal.value! : contaMinha.value))
+const contaSemAPrevisao = computed(() => {
   const id = simulacao.value?.previsaoId
-  if (!id) return normal
-  return criarConta({ ...conta.dados.value, previstas: conta.dados.value.previstas?.filter(p => p.id !== id) }, normal.visao)
+  if (!id) return contaNormal.value
+  return criarConta({ ...conta.dados.value, previstas: conta.dados.value.previstas?.filter(p => p.id !== id) }, contaNormal.value.visao)
 })
+/** Só abrir o interesse não muda o mês: a previsão dele sai quando outro mês é escolhido no lugar. */
+const contaDaVisao = computed(() => (simulacao.value?.competencia ? contaSemAPrevisao.value : contaNormal.value))
 const mes = computed(() => contaDaVisao.value.mes(competencia.value))
 
 function pesoSimulado(m: string): number {
@@ -109,7 +113,7 @@ const projecao = computed(() => mes.value.projecao + simuladoNoMes.value)
 const regua = computed(() => (ehCasal.value ? reguaDoCasal.value : minhaRegua.value))
 
 const carregando = computed(() =>
-  conta.carregando.value || carregandoPlanos.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
+  conta.carregando.value || carregandoPlanos.value || rendaAtual.isPending.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
 
 /** O selo da outra visão, numa linha: ninguém precisa trocar para saber se está tudo bem lá. */
 const outraVisao = computed(() => {
@@ -128,13 +132,13 @@ const sobra = computed(() => {
     return {
       rotulo: fechado ? 'Sobrou das contribuições' : 'Deve sobrar das contribuições',
       valor: sobraDoMes(total, projecao.value, 0),
-      detalhe: total ? `de ${dinheiro(total)} combinados` : 'combinem no Planejamento quanto cada um põe',
+      detalhe: erroNasReguas.value ? 'não deu para carregar agora' : total ? `de ${dinheiro(total)} combinados` : 'combinem no Planejamento quanto cada um põe',
     }
   }
   return {
     rotulo: fechado ? 'Sobrou do salário' : 'Deve sobrar do salário',
     valor: sobraDoMes(salario.value, projecao.value, meusAportes.value),
-    detalhe: salario.value
+    detalhe: erroNasReguas.value ? 'não deu para carregar agora' : salario.value
       ? `de ${dinheiro(salario.value)}${meusAportes.value > 0 ? `, com ${dinheiro(meusAportes.value)} guardados` : ''}`
       : 'cadastre o salário no Planejamento',
   }
@@ -142,7 +146,7 @@ const sobra = computed(() => {
 
 // ---- Faturas ---------------------------------------------------------------------
 
-const { data: cartoes, isPending: carregandoCartoes } = useCartoes()
+const { data: cartoes, isPending: carregandoCartoes, isError: erroNosCartoes } = useCartoes()
 
 const nomeDoCartao = (c: { apelido: string | null, banco: string, nome: string }) => c.apelido || c.banco || c.nome
 
@@ -153,6 +157,7 @@ const faturas = computed(() => (cartoes.value?.resumos ?? []).flatMap((r) => {
     ciclo: r.ciclo,
     fechadas: r.faturas,
     lancamentos: cartoes.value?.lancamentos ?? [],
+    completoDesde: cartoes.value?.completoDesde,
     eu: usuarioId.value,
     hoje,
   })
@@ -198,17 +203,22 @@ const marcas = computed<MarcaDoDia[]>(() => {
 const meses = computed(() =>
   Array.from({ length: 12 }, (_, i) => contaDaVisao.value.mes(somarMeses(corrente, i - 3))))
 
-const simulando = computed(() => new Map(meses.value.map(m => [m.competencia, pesoSimulado(m.competencia)])))
+const simulando = computed(() => new Map([...meses.value.map(m => m.competencia), competencia.value].map(m => [m, pesoSimulado(m)])))
 
 // ---- Interesses --------------------------------------------------------------------
 
 const store = useSpaceStore()
-const { data: todosOsInteresses } = useTodosOsInteresses()
+const { data: todosOsInteresses, isPending: carregandoInteresses, isError: erroNosInteresses } = useTodosOsInteresses()
 
-/** Só os dos meus espaços: o que outra pessoa compartilhou da gaveta dela, só ela prevê. */
+/**
+ * Só os dos meus espaços: o que outra pessoa compartilhou da gaveta dela, só ela prevê.
+ * O arquivado, ou o que virou meta, continua aqui enquanto tiver previsão: ela pesa
+ * nos meses, e é por esta lista que se remove ou se muda.
+ */
 const interesses = computed(() => {
+  const previstos = new Set(conta.previsoes.value.map(p => p.interesse_id))
   const espacos = new Set(ehCasal.value ? [espacoDoCasal.value!.id] : store.espacos.map(e => e.id))
-  return (todosOsInteresses.value ?? []).filter(i => espacos.has(i.space_id) && ESTADOS_ABERTOS.includes(i.estado))
+  return (todosOsInteresses.value ?? []).filter(i => espacos.has(i.space_id) && (ESTADOS_ABERTOS.includes(i.estado) || previstos.has(i.id)))
 })
 const mesesParaComprar = computed(() => meses.value.filter(m => m.situacao !== 'fechado').map(m => m.competencia))
 const fracaoDe = (spaceId: string) => (ehCasal.value ? 1 : conta.fracaoNoEspaco(spaceId))
@@ -244,7 +254,7 @@ async function naoEhFixa(f: { spaceId: string | null, assinatura: string, descri
 
 // ---- Acerto e categorias -------------------------------------------------------------
 
-const { acerto, carregando: carregandoAcerto } = useAcertoDoCasal(competencia, espacoDoCasal)
+const { acerto, carregando: carregandoAcerto, erro: erroNoAcerto } = useAcertoDoCasal(competencia, espacoDoCasal)
 const fatias = computed(() => fatiasDaConta(mes.value.itens))
 const classeDaFatia = (cor: string | null) => (cor ? CLASSE_BARRA[cor as CorCategoria] : CLASSE_BARRA_SEM_CATEGORIA)
 
@@ -261,7 +271,7 @@ const comoFunciona = ref(false)
 <template>
   <div class="@container space-y-4">
     <header class="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <h1 class="min-w-0 flex-1 text-2xl font-semibold tracking-tight">Orçamentos</h1>
+      <h1 class="flex-1 text-2xl font-semibold tracking-tight">Orçamentos</h1>
       <div class="flex flex-wrap items-center gap-2">
         <BotaoOlho />
         <Button variant="outline" class="gap-1.5" @click="comoFunciona = true">
@@ -315,12 +325,12 @@ const comoFunciona = ref(false)
         data-testid="outra-visao"
         @click="preferencia = outraVisao.ir"
       >
-        {{ outraVisao.nome }}: <template v-if="outraVisao.selo">{{ SELO_ROTULO[outraVisao.selo] }}, </template>{{ dinheiro(outraVisao.projecao) }}
+        {{ outraVisao.nome }}: <template v-if="outraVisao.selo">{{ SELO_ROTULO[outraVisao.selo] }}, </template>{{ mes.situacao === 'fechado' ? 'fechou' : 'deve fechar' }} em {{ dinheiro(outraVisao.projecao) }}
       </button>
     </div>
 
-    <p v-if="conta.erro.value" class="rounded-lg border border-red-500/40 p-4 text-sm" role="alert">
-      Não deu para carregar os gastos agora. Os números abaixo podem estar incompletos; recarregue a página para tentar de novo.
+    <p v-if="conta.erro.value || erroNasReguas" class="rounded-lg border border-red-500/40 p-4 text-sm" role="alert">
+      Não deu para carregar tudo agora. Os números abaixo podem estar incompletos; recarregue a página para tentar de novo.
     </p>
 
     <template v-if="carregando">
@@ -334,12 +344,12 @@ const comoFunciona = ref(false)
     <template v-else>
       <ResumoDoMes :conta="mes" :selo="selo" :regua="regua" :simulando="simuladoNoMes" :sobra="sobra">
         <template #regua>
-          <p v-if="!ehCasal && regua.origem !== 'plano'" class="text-xs text-muted-foreground">
+          <p v-if="!erroNasReguas && !ehCasal && regua.origem !== 'plano'" class="text-xs text-muted-foreground">
             Sem planejamento ativo.
             <NuxtLink to="/orcamentos/planejamento" class="text-primary underline-offset-2 hover:underline">Criar um</NuxtLink>
             para comparar com o que você quer gastar.
           </p>
-          <p v-else-if="ehCasal && regua.origem !== 'contribuicoes'" class="text-xs text-muted-foreground">
+          <p v-else-if="!erroNasReguas && ehCasal && regua.origem !== 'contribuicoes'" class="text-xs text-muted-foreground">
             Sem contribuições combinadas.
             <NuxtLink to="/orcamentos/planejamento" class="text-primary underline-offset-2 hover:underline">Combinar</NuxtLink>
           </p>
@@ -360,8 +370,11 @@ const comoFunciona = ref(false)
 
       <div class="grid grid-cols-1 items-start gap-4 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div class="@container min-w-0 space-y-4">
-          <CalendarioDoMes :conta="mes" :marcas="marcas" @nao-eh-fixa="naoEhFixa" />
-          <MesAMes :meses="meses" :simulando="simulando" :regua="regua.valor" :selecionado="competencia" @selecionar="competencia = $event" />
+          <!-- Um cartão só: em cima se escolhe o mês, embaixo estão os dias dele. -->
+          <section class="rounded-lg border bg-card p-4" aria-label="Mês a mês e calendário" data-testid="meses-e-dias">
+            <MesAMes :meses="meses" :simulando="simulando" :regua="regua.valor" :selecionado="competencia" :aberto="mes" @selecionar="competencia = $event" />
+            <CalendarioDoMes class="mt-3 border-t pt-3" :conta="mes" :marcas="marcas" @nao-eh-fixa="naoEhFixa" />
+          </section>
         </div>
         <div class="min-w-0 space-y-4">
           <FaturasDoMes
@@ -369,6 +382,7 @@ const comoFunciona = ref(false)
             :competencia="competencia"
             :faturas="faturas"
             :carregando="carregandoCartoes"
+            :erro="erroNosCartoes"
             :tem-cartao="!!cartoes?.resumos.length"
           />
           <SimularInteresses
@@ -376,7 +390,9 @@ const comoFunciona = ref(false)
             v-model="simulacao"
             :interesses="interesses"
             :previstas="conta.previsoes.value"
-            :conta="contaDaVisao"
+            :conta="contaSemAPrevisao"
+            :carregando="carregandoInteresses"
+            :erro="erroNosInteresses"
             :regua="regua.valor"
             :meses="mesesParaComprar"
             :hoje="hoje"
@@ -397,6 +413,7 @@ const comoFunciona = ref(false)
           data-testid="acerto"
         >
           <Skeleton v-if="carregandoAcerto" class="h-10 w-full" />
+          <p v-else-if="erroNoAcerto" class="text-sm text-muted-foreground">Não deu para carregar o acerto agora.</p>
           <template v-else-if="acerto">
             <p v-if="acerto.valor < 0.01" class="text-sm">{{ acerto.acertado ? 'Mês acertado.' : 'Ninguém deve nada a ninguém.' }}</p>
             <template v-else>

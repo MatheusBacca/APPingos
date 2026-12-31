@@ -44,8 +44,9 @@ const perguntas = computed(() => {
   }).map(l => ({ ...l, prevista: abertas.value.find(p => p.id === l.previstaId)! }))
 })
 
+/** A que pode ter chegado na minha caixa não é "não aconteceu", nem no casal, onde a pergunta não aparece. */
 const vencidas = computed(() =>
-  abertas.value.filter(p => p.competencia < props.corrente && !perguntas.value.some(q => q.previstaId === p.id)))
+  abertas.value.filter(p => p.competencia < props.corrente && !props.ligacoes.some(l => l.previstaId === p.id)))
 
 async function tentar(acao: () => Promise<unknown>, sucesso: string | null) {
   try {

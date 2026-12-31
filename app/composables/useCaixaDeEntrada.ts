@@ -7,6 +7,7 @@ import type { CompraCandidata, TransacaoDaCaixa } from '~/lib/caixa-de-entrada'
 import type { PlanoDaCompra } from '~/lib/importacao-bancaria'
 import { limparNomeDaRegra } from '~/lib/auto-tag'
 import type { DestinoDaRegra, RegraAprendida } from '~/lib/auto-tag'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import { somarDias, somarMeses } from '~/lib/datas'
 import { JANELA_JA_LANCEI_DIAS } from '~/lib/caixa-de-entrada'
 import { useEspacoQuery } from '~/composables/useSpaceQuery'
@@ -418,13 +419,9 @@ export function useClassificar() {
       return criada
     },
     onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: [CHAVE] }),
-      // O que virou compra, salário ou aporte aparece nas telas de espaço, de
-      // renda e de metas — que são cache de outras chaves.
-      queryClient.invalidateQueries({ predicate: q => q.queryKey[0] === 'space' }),
+      invalidarContaDoMes(queryClient),
+      // O que virou salário ou aporte aparece nas telas de renda e de metas.
       queryClient.invalidateQueries({ queryKey: ['renda'] }),
-      // A minha parte na fatura muda com o destino da compra.
-      queryClient.invalidateQueries({ queryKey: ['cartoes'] }),
       queryClient.invalidateQueries({ queryKey: ['metas'] }),
       queryClient.invalidateQueries({ queryKey: ['caixinhas'] }),
     ]),
