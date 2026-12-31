@@ -93,6 +93,13 @@ begin
 end;
 $$;
 
+-- As marcas mudam em compra antiga, até de quem já saiu do espaço: quem pagou e a categoria
+-- só se conferem quando mudam.
+drop trigger compra_validar on public.compra;
+create trigger compra_validar
+  before insert or update of space_id, pago_por, categoria_id on public.compra
+  for each row execute function public.validar_compra();
+
 create trigger compra_proteger_marcas
   before insert or update on public.compra
   for each row execute function public.proteger_marcas_da_compra();
@@ -125,7 +132,7 @@ $$;
   (`vaga_da_recorrente`).
 
   `p_anteriores`: as cobranças dela que já eram compra, para a previsão não as contar
-  como gasto do dia a dia. Só as da própria pessoa, uma por mês, a de valor mais próximo:
+  como gasto do dia a dia. Só as da própria pessoa, nunca duas a menos de 20 dias, a de valor mais próximo:
   os outros pedidos na mesma loja continuam sendo dia a dia.
 */
 create function public.tornar_recorrente(p_transacao uuid, p_chave text, p_descricao text, p_anteriores uuid[] default '{}')
@@ -463,8 +470,6 @@ begin
     and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
   update public.compra c set recorrente_id = null
   where c.id = old.compra_id and c.recorrente_id is not null
-    -- Quem saiu do espaço não edita mais a compra (`validar_compra`), mas ainda a devolve.
-    and exists (select 1 from public.membership m where m.space_id = c.space_id and m.user_id = c.pago_por)
     and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
   return null;
 end;

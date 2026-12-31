@@ -396,4 +396,11 @@ set local session_replication_role = origin;
 select public.devolver_para_caixa(pg_temp.tx('j05'));
 select pg_temp.checar((select compra_id is null from public.transacao_bancaria where provider_id = 'j05'), 'quem saiu do espaço ainda devolve a cobrança');
 
+select pg_temp.sou('bbbbbbbb-0000-0000-0000-000000000002');
+set local role authenticated;
+delete from public.compra_recorrente;
+reset role;
+select pg_temp.checar((select count(*) = 0 from public.compra_recorrente) and exists (select 1 from public.compra where descricao = 'Musica'), 'e quem ficou para de esperar a conta, sem perder as compras');
+select pg_temp.erro('update public.compra set pago_por = ''cccccccc-0000-0000-0000-000000000003'' where descricao = ''Musica''', 'mas trocar quem pagou por alguém de fora continua recusado');
+
 rollback;

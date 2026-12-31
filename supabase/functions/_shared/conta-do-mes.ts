@@ -553,11 +553,12 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const fixas = contasFixas(dados.itens, dados.ajustes ?? [], hoje, dados.recorrentes)
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
   const assinaturasFixas = new Set(fixas.filter(f => !f.recorrenteId).map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
-  // Com o nome de uma conta ensinada, sem a marca: é ela (lançada à mão), a não ser que a
-  // marcada esteja a menos de 20 dias — aí é outra compra na mesma loja.
+  // Com o nome de uma conta ensinada, sem a marca: é ela (lançada à mão), a não ser que o
+  // valor seja de outra ordem ou a marcada esteja a menos de 20 dias — aí é outra compra na loja.
   const ensinadas = fixas.filter(f => f.recorrenteId)
   const marcadas = itens.filter(i => i.recorrenteId)
   const ehEnsinadaSemMarca = (i: ItemNaVisao) => ensinadas.some(f => f.spaceId === i.spaceId && f.assinatura === i.assinatura
+    && i.valor >= f.valor / 2 && i.valor <= f.valor * 2
     && !marcadas.some(m => m.recorrenteId === f.recorrenteId && Math.abs(diasEntre(m.data, i.data)) < 20))
 
   // No casal, a dúvida sobre o que está na caixa de um não muda o número do outro.

@@ -442,9 +442,11 @@ describe('contas de todo mês que a pessoa ensinou', () => {
   it('outra compra na loja da conta ensinada é dia a dia, se a do mês já veio', () => {
     const r = academia({ space_id: PESSOAL, divisao: [{ user_id: EU, peso: 100 }] })
     const daConta = { ...compra({ valor: 199.99, data: '2026-12-06', nome: 'Academia Bia', espaco: PESSOAL }), recorrenteId: 'r1' }
-    const avulsa = compra({ valor: 30, data: '2026-12-12', nome: 'Academia Bia', espaco: PESSOAL })
+    const avulsa = compra({ valor: 150, data: '2026-12-12', nome: 'Academia Bia', espaco: PESSOAL })
     expect(conta(r, [daConta, avulsa], { tipo: 'meu' }).ritmoDiario).toBeGreaterThan(0)
     expect(conta(r, [avulsa], { tipo: 'meu' }).ritmoDiario).toBe(0)
+    // Valor de outra ordem também é outra compra, mesmo longe da marcada.
+    expect(conta(r, [compra({ valor: 30, data: '2026-12-12', nome: 'Academia Bia', espaco: PESSOAL })], { tipo: 'meu' }).ritmoDiario).toBeGreaterThan(0)
     // Paga em 1º e em 31 de dezembro: a segunda é a de janeiro, e não outra compra.
     const [dia1, dia31] = [{ ...daConta, data: '2026-12-01' }, compra({ valor: 250, data: '2026-12-31', competencia: '2027-01-01', nome: 'Academia Bia', espaco: PESSOAL })]
     expect(criarConta({ itens: [dia1, dia31], recorrentes: [recorrenteNaConta(r, EU)], hoje: '2027-01-10' }, { tipo: 'meu' }).ritmoDiario).toBe(0)
