@@ -67,7 +67,7 @@ function inteira(f: FaturaDoMes, minha: number | null): string {
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium">{{ f.nome }}</p>
             <p class="text-xs text-muted-foreground">{{ situacao(f.fatura) }}</p>
-            <p v-if="f.fatura.projecao !== null && f.fatura.projecao > (f.fatura.total ?? 0)" class="text-xs text-muted-foreground">
+            <p v-if="f.fatura.projecao !== null && f.fatura.projecao > Math.max(f.fatura.total ?? 0, f.minha ?? 0)" class="text-xs text-muted-foreground">
               A inteira deve fechar em {{ dinheiro(f.fatura.projecao) }}
             </p>
           </div>

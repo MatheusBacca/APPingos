@@ -65,6 +65,9 @@ describe('minhaFaturaDoMes', () => {
   it('sem os lançamentos lidos, não diz que a minha parte é zero', () => {
     const antiga = { pluggy_bill_id: 'b0', vencimento: '2026-08-11', fechamento: '2026-08-04', total: 500 }
     expect(minhaFaturaDoMes(dados('2026-07-01', [], [antiga]), undefined)).toMatchObject({ minha: null, fatura: { total: 500 } })
+    // O pagamento da fatura ligado a ela não diz nada sobre as compras.
+    const pagamento = lanc({ valor: 500, sentido: 'entrada', fatura_id: 'b0', destino: 'ignorada', motivo_exclusao: 'pagamento_fatura' })
+    expect(minhaFaturaDoMes(dados('2026-07-01', [pagamento], [antiga]), undefined)).toMatchObject({ minha: null })
     // Lida e toda ignorada: aí é zero mesmo.
     expect(minhaFaturaDoMes(dados('2026-07-01', [lanc({ valor: 500, fatura_id: 'b0', destino: 'ignorada' })], [antiga]), undefined)).toMatchObject({ minha: 0 })
   })

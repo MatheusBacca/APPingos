@@ -454,7 +454,7 @@ export function minhaFaturaDoMes(
     // Tem valor e a conta não tem nada dela: é zero só se tudo o que se leu foi ignorado. Senão
     // não foi lida, ou a compra feita antes de a fatura anterior chegar ainda está no mês da data.
     const daFatura = fatura.estado === 'fechada'
-      ? dados.lancamentos.filter(l => l.conta_id === contaId && l.fatura_id
+      ? dados.lancamentos.filter(l => l.conta_id === contaId && !l.motivo_exclusao && l.fatura_id
           && dados.fechadas.some(f => f.pluggy_bill_id === l.fatura_id && competenciaDaFatura(f) === competencia))
       : parcelasAdiante(dados.lancamentos, contaId, ciclo, mesesEntre(competenciaDaFatura(ciclo)!, competencia))
     const tudoIgnorado = daFatura.length > 0 && daFatura.every(l => l.destino !== null && l.destino !== 'compra')

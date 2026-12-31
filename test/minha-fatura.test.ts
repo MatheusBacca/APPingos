@@ -222,9 +222,11 @@ describe('os três lugares da tela mostram o mesmo valor', () => {
   }
 
   it('quando o banco listou menos que a minha parte, a lista não chama aquilo de fatura inteira', () => {
-    const f = { estado: 'aberta' as const, total: 0, projecao: 0, fechamento: '2027-01-04', vencimento: '2027-01-11' }
+    const f = { estado: 'aberta' as const, total: 0, projecao: 87, fechamento: '2027-01-04', vencimento: '2027-01-11' }
     const w = mount(FaturasDoMes, { global, props: { competencia: DEZ, faturas: [{ id: 'roxo', nome: 'Roxo', banco: 'Roxo', minha: 100, fatura: f }], minha: 100, carregando: false, erro: false, temCartao: true } })
     expect(w.text()).toMatch(/o banco listou R\$\s0,00 até agora/)
+    // Nem diz que a inteira fecharia abaixo da minha parte.
+    expect(w.text()).not.toContain('A inteira deve fechar em')
   })
 
   it('no casal o resumo continua com o gasto do mês e sem fatura', () => {
