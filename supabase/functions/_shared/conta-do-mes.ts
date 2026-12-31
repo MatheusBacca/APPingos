@@ -352,6 +352,8 @@ export interface ContaFixa {
   veioAte?: string
   /** O cartão em que ela veio da última vez. */
   cartaoId?: string
+  /** Com que nomes ela veio no banco, para achar a próxima se a compra for salva com outro. */
+  nomesNoBanco?: string[]
 }
 
 /** O que a pessoa ensinou a esperar (`compra_recorrente`), do ponto de vista de quem olha. */
@@ -372,6 +374,8 @@ const mediana = (ns: number[]) => {
   const m = Math.floor(o.length / 2)
   return o.length % 2 ? o[m]! : (o[m - 1]! + o[m]!) / 2
 }
+
+const nomesNoBanco = (itens: ReadonlyArray<ItemDaConta>) => [...new Set(itens.map(i => i.nomeNoBanco ?? i.assinatura))]
 
 /** A distância entre dois dias do mês dando a volta: do 30 ao 2 são poucos dias. */
 export const distanciaDeDias = (a: number, b: number) => Math.min(Math.abs(a - b), 31 - Math.abs(a - b))
@@ -426,6 +430,7 @@ export function contasFixas(
       dia,
       ajustada: false,
       cartaoId: ultimo.cartaoId,
+      nomesNoBanco: nomesNoBanco(ordenado),
     })
   }
 
@@ -449,6 +454,7 @@ export function contasFixas(
       dia: a.dia ?? detectada?.dia ?? (referencia ? partes(referencia.data).dia : 1),
       ajustada: true,
       cartaoId: detectada ? detectada.cartaoId : referencia?.cartaoId,
+      nomesNoBanco: detectada?.nomesNoBanco ?? (referencia ? nomesNoBanco([referencia]) : []),
     })
   }
 
@@ -483,7 +489,7 @@ export function contasFixas(
  * todo mês não paga outra, ainda que as duas venham da mesma loja.
  */
 function ehCobrancaDe(i: ItemDaConta, f: ContaFixa): boolean {
-  return i.nomeNoBanco === f.assinatura && !f.recorrenteId && !i.recorrenteId && i.parcelas === 1
+  return !!f.nomesNoBanco?.includes(i.nomeNoBanco ?? i.assinatura) && !f.recorrenteId && !i.recorrenteId && i.parcelas === 1
     && Math.abs(i.valor - f.valor) <= f.valor * 0.35
     && distanciaDeDias(partes(i.data).dia, f.dia) <= 6
 }
@@ -494,11 +500,15 @@ function ehCobrancaDe(i: ItemDaConta, f: ContaFixa): boolean {
  * ainda está na caixa com o nome que o banco deu ("VIVO SP" para a "Internet" de
  * sempre), pelo valor quase igual em dia próximo — senão contariam duas vezes. Cada
  * lançamento paga uma só: a Netflix que veio não faz sumir o Spotify do mesmo preço.
+ *
+ * `pagaram` são as compras que deram baixa pelo nome no banco: são a conta fixa, e não
+ * gasto do dia a dia, embora se chamem de outro jeito.
  */
-function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<ItemDaConta>, competencia: string): ContaFixa[] {
+function conferirFixas(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<ItemDaConta>, competencia: string): { faltam: ContaFixa[], pagaram: Set<string> } {
   const nomes = new Set(fixas.map(f => f.assinatura))
   const semNome = doMes.filter(i => i.origem === 'caixa' && i.parcelas === 1 && !i.recorrenteId && !nomes.has(i.assinatura))
   const usados = new Set<string>()
+  const pagaram = new Set<string>()
   // As que a pessoa ensinou e já vieram; a lançada à mão, sem a marca, dá baixa em uma só.
   const vieram = new Set(fixas.filter(f => f.recorrenteId
     && (competencia <= (f.veioAte ?? '') || doMes.some(i => i.recorrenteId === f.recorrenteId))).map(f => f.recorrenteId))
@@ -509,15 +519,18 @@ function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray
       .sort((a, b) => Math.abs(a.valor - i.valor) - Math.abs(b.valor - i.valor))
     if (dela) vieram.add(dela.recorrenteId)
   }
-  return fixas.filter((f) => {
+  const faltam = fixas.filter((f) => {
     if (f.recorrenteId) return !vieram.has(f.recorrenteId)
     if (doMes.some(i => i.assinatura === f.assinatura)) return false
-    const veio = doMes.find(i => !usados.has(i.chave) && !nomes.has(i.assinatura) && ehCobrancaDe(i, f)) ?? semNome.find(i => !usados.has(i.chave)
+    const comOutroNome = doMes.find(i => !usados.has(i.chave) && !nomes.has(i.assinatura) && ehCobrancaDe(i, f))
+    if (comOutroNome) pagaram.add(comOutroNome.chave)
+    const veio = comOutroNome ?? semNome.find(i => !usados.has(i.chave)
       && Math.abs(i.valor - f.valor) <= f.valor * 0.05
       && distanciaDeDias(partes(i.data).dia, f.dia) <= 5)
     if (veio) usados.add(veio.chave)
     return !veio
   })
+  return { faltam, pagaram }
 }
 
 // ---- Compras previstas --------------------------------------------------------
@@ -638,6 +651,8 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const pesoDaFixa = (f: ContaFixa) => (visao.tipo === 'casal' ? f.valor : f.valor * f.minhaFracao)
   const fixas = contasFixas(dados.itens, dados.ajustes ?? [], hoje, dados.recorrentes)
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
+    // O nome no banco só o dono do extrato vê (ver `itensNaVisao`).
+    .map(f => (visao.tipo === 'casal' ? { ...f, cartaoId: undefined, nomesNoBanco: [] } : f))
   const assinaturasFixas = new Set(fixas.filter(f => !f.recorrenteId).map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
   // Com o nome de uma conta ensinada, sem a marca: é ela (lançada à mão), a não ser que o
   // valor seja de outra ordem ou a marcada esteja a menos de 20 dias — aí é outra compra na loja.
@@ -654,10 +669,13 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const previstas = (dados.previstas ?? [])
     .filter(p => p.competencia >= corrente && !chegou.has(p.id) && (visao.tipo === 'casal' ? p.spaceId === visao.spaceId : p.minhaFracao > 0))
 
+  const pagaramFixa = new Set([...new Set(itens.map(i => i.competencia))]
+    .flatMap(c => [...conferirFixas(fixas, itens.filter(i => i.competencia === c), c).pagaram]))
+
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
     i.numero === 1 && !i.recorrenteId && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`)
-    && !ehEnsinadaSemMarca(i) && !dados.foraDoRitmo?.has(i.id) && !fixas.some(f => ehCobrancaDe(i, f))
+    && !ehEnsinadaSemMarca(i) && !dados.foraDoRitmo?.has(i.id) && !pagaramFixa.has(i.chave)
 
   const inicioDaJanela = maisDias(hoje, -JANELA_DO_RITMO)
   const naJanela = itens.filter(i => variavel(i) && i.data >= inicioDaJanela && i.data < hoje)
@@ -685,7 +703,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
 
     const fixasQueFaltam = situacao === 'fechado'
       ? []
-      : fixasQueNaoVieram(fixas, doMes, competencia)
+      : conferirFixas(fixas, doMes, competencia).faltam
           .map(f => ({ ...f, peso: pesoDaFixa(f), data: diaNaCompetencia(competencia, f.dia) }))
 
     // Mês encerrado não tem previsão: a compra aconteceu (e está nos itens) ou não.
@@ -721,8 +739,11 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
         porCartao.set(i.cartaoId, { minha: c.minha + i.minhaParte, cheio: c.cheio + i.valor })
       }
       for (const [id, c] of porCartao) porCartao.set(id, { minha: centavos(c.minha), cheio: centavos(c.cheio) })
-      // Soma os cartões já arredondados: a lista da tela tem de dar o total dela.
-      const daFatura = centavos([...porCartao.values()].reduce((s, c) => s + c.minha, 0))
+      const foraDoCartao = centavos(soma(doMes.filter(i => !i.cartaoId)))
+      const daFatura = centavos(gasto - foraDoCartao)
+      // O centavo do arredondamento vai no maior: a lista da tela tem de dar o total dela.
+      const maior = [...porCartao.values()].sort((a, b) => b.minha - a.minha)[0]
+      if (maior) maior.minha = centavos(maior.minha + daFatura - [...porCartao.values()].reduce((s, c) => s + c.minha, 0))
       const fixasNoCartao = centavos(soma(fixasQueFaltam.filter(f => f.cartaoId)))
       const estimativaNoCartao = centavos(estimativa * fracaoNoCartao)
       return {
@@ -735,7 +756,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
         estimativa: estimativaNoCartao,
         // A compra prevista não diz como será paga; conta no cartão, que é onde a tela a simula.
         projecao: centavos(daFatura + fixasNoCartao + totalPrevistas + estimativaNoCartao),
-        foraDoCartao: centavos(gasto - daFatura),
+        foraDoCartao,
       }
     }
 

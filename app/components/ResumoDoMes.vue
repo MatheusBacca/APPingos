@@ -137,7 +137,7 @@ function oQueFalta(c: { totalFixas: number, estimativa: number }): string {
           <div v-if="fatura?.fechaEm">
             <dt class="text-xs text-muted-foreground">Minha fatura deve fechar em</dt>
             <dd class="text-lg font-semibold" data-testid="fatura-projecao">{{ dinheiro(faturaDeveFechar) }}</dd>
-            <dd class="text-xs text-muted-foreground">{{ oQueFalta(minhaFatura) || 'nada mais previsto no mês' }}. Aberta até {{ diaEMes(fatura.fechaEm) }}: o que você comprar até lá ainda entra.</dd>
+            <dd class="text-xs text-muted-foreground"><template v-if="oQueFalta(minhaFatura)">Com {{ oQueFalta(minhaFatura) }}. </template>Aberta até {{ diaEMes(fatura.fechaEm) }}: o que você comprar até lá ainda entra.</dd>
           </div>
           <div>
             <dt class="text-xs text-muted-foreground">{{ conta.situacao === 'fechado' ? 'Total do mês' : 'Total do mês deve chegar a' }}</dt>

@@ -112,13 +112,13 @@ const projecao = computed(() => mes.value.projecao + simuladoNoMes.value)
 const regua = computed(() => (ehCasal.value ? reguaDoCasal.value : minhaRegua.value))
 
 const carregando = computed(() =>
-  conta.carregando.value || carregandoCartoes.value || carregandoPlanos.value || rendaAtual.isPending.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
+  conta.carregando.value || (!ehCasal.value && carregandoCartoes.value) || carregandoPlanos.value || rendaAtual.isPending.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
 
 /** O selo da outra visão, numa linha: ninguém precisa trocar para saber se está tudo bem lá. */
 const outraVisao = computed(() => {
   if (!espacoDoCasal.value || !gastoDoCasal.value) return null
   return ehCasal.value
-    ? { nome: 'Meu total do mês', selo: meuSelo.value, projecao: meuGasto.value.projecao, ir: 'meu' as const }
+    ? { nome: 'Meu mês', selo: meuSelo.value, projecao: meuGasto.value.projecao, ir: 'meu' as const }
     : { nome: espacoDoCasal.value.nome, selo: seloDoCasal.value, projecao: gastoDoCasal.value.projecao, ir: 'casal' as const }
 })
 
@@ -127,7 +127,7 @@ const selo = computed(() => seloDoMes(projecao.value, regua.value.valor))
 /** O que espera destino dentro do número do topo: o da fatura ou, sem ela, o do mês. */
 const naCaixa = computed(() => {
   const de = (comFatura.value && mes.value.fatura) || mes.value
-  return { valor: de.naCaixa, quantos: de.quantosNaCaixa }
+  return { valor: de.naCaixa, quantos: de.quantosNaCaixa, fora: Math.round((mes.value.naCaixa - de.naCaixa) * 100) / 100 }
 })
 
 const sobra = computed(() => {
@@ -363,6 +363,10 @@ const comoFunciona = ref(false)
           <p v-else-if="!erroNasReguas && ehCasal && regua.origem !== 'contribuicoes'" class="text-xs text-muted-foreground">
             Sem contribuições combinadas.
             <NuxtLink to="/orcamentos/planejamento" class="text-primary underline-offset-2 hover:underline">Combinar</NuxtLink>
+          </p>
+          <p v-if="naCaixa.fora" class="text-xs text-muted-foreground">
+            Fora do cartão, {{ dinheiro(naCaixa.fora) }} também esperam destino na
+            <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink>.
           </p>
           <p v-if="naCaixa.valor" class="text-xs text-muted-foreground" data-testid="na-caixa">
             Inclui {{ dinheiro(naCaixa.valor) }} de {{ naCaixa.quantos === 1 ? '1 lançamento' : `${naCaixa.quantos} lançamentos` }} sem destino na

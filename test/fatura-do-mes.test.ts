@@ -75,6 +75,17 @@ describe('minhaFaturaDoMes', () => {
     expect(minhaFaturaDoMes(dados('2027-01-01', []), naConta)).toMatchObject({ minha: 300, fatura: { estado: 'futura', total: 400, vencimento: '2027-02-11' } })
   })
 
+  it('na aberta, a parcela que o banco não listou entra também na inteira e na previsão dela', () => {
+    const f = minhaFaturaDoMes(dados('2026-12-01', [lanc({ valor: 260 })]), { minha: 200, cheio: 360 })
+    expect(f).toMatchObject({ minha: 200, fatura: { estado: 'aberta', total: 360, projecao: 524.67 } })
+    expect(minhaFaturaDoMes(dados('2026-12-01', []), { minha: 100, cheio: 100 })).toMatchObject({ minha: 100, fatura: { total: 100, projecao: 100 } })
+  })
+
+  it('aberta com compras que a conta ainda põe em outro mês: não afirma que a minha parte é zero', () => {
+    expect(minhaFaturaDoMes(dados('2026-12-01', [lanc({ valor: 500 })]), undefined)).toMatchObject({ minha: null, fatura: { total: 500 } })
+    expect(minhaFaturaDoMes(dados('2026-12-01', []), undefined)).toMatchObject({ minha: 0, fatura: { total: 0 } })
+  })
+
   it('cartão sem nada no mês não aparece', () => {
     expect(minhaFaturaDoMes(dados('2027-05-01', []), undefined)).toBeNull()
   })

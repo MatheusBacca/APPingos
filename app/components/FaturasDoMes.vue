@@ -24,7 +24,7 @@ const { dinheiro } = useValoresOcultos()
 /** Se falta o total de uma, a soma diria menos do que é. */
 const inteiras = computed(() => props.faturas.reduce<number | null>(
   (s, f) => (s === null || f.fatura.total === null ? null : s + f.fatura.total), 0))
-/** Faturas de antes do que foi lido do banco: a soma das partes não as conta. */
+/** De alguma não se sabe a minha parte (ver `minhaFaturaDoMes`): a soma não a conta. */
 const faltaParte = computed(() => props.faturas.some(f => f.minha === null))
 
 const diaEMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -57,7 +57,7 @@ function inteira(f: FaturaDoMes): string {
     <div v-if="carregando" class="mt-3 h-24 animate-pulse rounded-md bg-muted" />
     <template v-else-if="faturas.length">
       <p v-if="inteiras !== null" class="text-xs text-muted-foreground">Sua parte. Inteiras, para pagar aos bancos: {{ dinheiro(inteiras) }}</p>
-      <p v-if="faltaParte" class="text-xs text-muted-foreground">Sem os lançamentos de alguma delas, a sua parte aqui está incompleta.</p>
+      <p v-if="faltaParte" class="text-xs text-muted-foreground">Falta a sua parte de alguma: o banco ainda não pôs as compras nela, ou elas são de antes do que foi lido.</p>
       <ul class="mt-2 divide-y">
         <li v-for="f in faturas" :key="f.id" class="flex items-start gap-3 py-2.5 last:pb-0">
           <SeloDoBanco :banco="f.banco" tamanho="sm" />

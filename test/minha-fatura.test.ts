@@ -85,6 +85,13 @@ describe('a minha parte nas faturas, dentro da conta do mês', () => {
     expect(Math.round((fatura!.gasto + fatura!.foraDoCartao) * 100) / 100).toBe(gasto)
   })
 
+  it('sem nada fora do cartão, o arredondamento não inventa um centavo lá', () => {
+    for (const cartoes of [['roxo', 'azul'], ['roxo', 'azul', 'verde']]) {
+      const { fatura, gasto } = meu(cartoes.map(c => compra({ valor: 10.01, espaco: 'casal', cobrancas: [cobranca({ conta_id: c })] }))).mes(DEZ)
+      expect(fatura).toMatchObject({ gasto, foraDoCartao: 0 })
+    }
+  })
+
   it('deve fechar: só a conta fixa e o dia a dia que vão no cartão', () => {
     const fixa = (nome: string, valor: number, cobrancas: CobrancaDaCompra[]) => ['2026-09', '2026-10', '2026-11'].map(m =>
       compra({ nome, valor, data: `${m}-20`, competencia: `${m}-01`, cobrancas }))
@@ -127,6 +134,22 @@ describe('conta fixa que já veio com outro nome', () => {
 
   it('e não entra também no dia a dia', () => {
     expect(meu([...caixa(...academia()), veio()]).ritmoDiario).toBe(0)
+  })
+
+  it('no outro sentido também: salva com apelido por meses, e com o nome do banco agora', () => {
+    const antes = ['2026-09', '2026-10', '2026-11'].map(m => compra({
+      nome: 'Treino', valor: 183.3, data: `${m}-06`, competencia: `${m}-01`, cobrancas: [cobranca({ descricao: 'ACADEMIA *CAIO' })],
+    }))
+    expect(meu(antes).mes(DEZ).totalFixas).toBe(183.3)
+    for (const nome of ['Academia *Caio', 'Academia do centro']) {
+      expect(meu([...antes, veio({ nome })]).mes(DEZ)).toMatchObject({ gasto: 183.3, totalFixas: 0 })
+    }
+  })
+
+  it('outra compra na mesma loja, com a conta já paga, continua sendo dia a dia', () => {
+    const contas = caixa(...academia(), transacao({ valor: 183.3, descricao: 'ACADEMIA *CAIO', data: '2026-12-06' }))
+    const jogo = veio({ nome: 'Camiseta', valor: 190, data: '2026-12-08' })
+    expect(meu([...contas, jogo]).ritmoDiario).toBe(meu([jogo]).ritmoDiario)
   })
 
   it('duas contas de mesmo valor no mesmo dia são duas: a que veio não dá baixa na outra', () => {

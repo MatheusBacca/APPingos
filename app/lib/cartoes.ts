@@ -371,7 +371,7 @@ function datasDoCiclo(ciclo: Ciclo, n: number) {
  * as parcelas que já caem numa à frente. `null` quando não há o que dizer — um mês
  * antes da primeira fatura que o banco mandou.
  *
- * Só o que o banco cobra: quanto disso é meu vem da conta do mês (`minhasFaturas`).
+ * Só o que o banco cobra: quanto disso é meu vem da conta do mês (`minhaFaturaDoMes`).
  */
 export function faturaDoMes(dados: {
   competencia: string
@@ -418,7 +418,7 @@ export function faturaDoMes(dados: {
 }
 
 export interface MinhaFatura {
-  /** `null` quando os lançamentos daquela fatura não foram lidos: zero seria mentira. */
+  /** `null` quando não se sabe: os lançamentos não foram lidos, ou ainda estão em outro mês. Zero seria mentira. */
   minha: number | null
   fatura: FaturaDoMes
 }
@@ -437,12 +437,16 @@ export function minhaFaturaDoMes(
 ): MinhaFatura | null {
   const { competencia, contaId, ciclo } = dados
   const fatura = faturaDoMes(dados)
-  if (fatura?.estado === 'futura' && naConta) {
+  if (fatura && fatura.estado !== 'fechada' && naConta) {
     // A conta conhece também a parcela que o banco ainda não listou.
-    return { minha: naConta.minha, fatura: { ...fatura, total: Math.max(fatura.total ?? 0, naConta.cheio) } }
+    const aListar = Math.max(0, Math.round((naConta.cheio - (fatura.total ?? 0)) * 100) / 100)
+    const mais = (v: number | null) => (v === null ? null : Math.round((v + aListar) * 100) / 100)
+    return { minha: naConta.minha, fatura: { ...fatura, total: mais(fatura.total), projecao: mais(fatura.projecao) } }
   }
   if (fatura) {
-    const semLancamentos = fatura.estado === 'fechada' && !naConta && (fatura.total ?? 0) > 0
+    // A compra feita entre o fechamento e a chegada da fatura fica no mês da data até o
+    // banco dizer o ciclo: a aberta tem valor, e a conta ainda não tem nada nela.
+    const semLancamentos = !naConta && (fatura.total ?? 0) > 0
       && !dados.lancamentos.some(l => l.conta_id === contaId && l.fatura_id
         && dados.fechadas.some(f => f.pluggy_bill_id === l.fatura_id && competenciaDaFatura(f) === competencia))
     return { minha: semLancamentos ? null : naConta?.minha ?? 0, fatura }
