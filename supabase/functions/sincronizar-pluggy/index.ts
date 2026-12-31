@@ -583,7 +583,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
         const { error: erroSumidas } = await supabase.rpc('desfazer_recorrentes_sumidas', {
           p_conta: conta.id,
           p_desde: de,
-          p_provider_ids: linhas.map(l => l.provider_id),
+          p_linhas: linhas.map(({ provider_id, descricao, valor, sentido, data }) => ({ provider_id, descricao, valor, sentido, data })),
         })
         if (erroSumidas) console.error('recorrentes sumidas não conferidas:', erroSumidas.message)
       }

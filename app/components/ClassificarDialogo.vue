@@ -41,7 +41,7 @@ import {
   participantesDaDivisao,
 } from '~/lib/caixa-de-entrada'
 import type { DivisaoRapida, ItemDaCaixa, ModoClassificacao } from '~/lib/caixa-de-entrada'
-import { nomeSemMes } from '~/lib/contas-de-todo-mes'
+import { nomeSemMes, textoDaDivisao } from '~/lib/contas-de-todo-mes'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
 import { recorrenteDaLinha } from '~/lib/recorrentes'
 import { ROTULO_DESTINO_DA_REGRA, limparNomeDaRegra, nomeParaAprender, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
@@ -172,14 +172,24 @@ const divisaoCombinada = computed<DivisaoRapida | null>(() => {
   if (partes.length === 1) return partes[0]!.user_id === usuarioId.value ? 'so-eu' : 'so-outro'
   return partes.length === 2 && Number(partes[0]!.peso) === Number(partes[1]!.peso) ? 'igual' : null
 })
+/** 60/40 não cabe nas rápidas: vale o combinado até a pessoa escolher uma. */
+const outroRateio = computed(() =>
+  (props.modo === 'casal' && jaVemTodoMes.value && !divisaoCombinada.value && !divisaoTocada.value ? recorrente.value!.divisao : null))
+const textoDoRateio = computed(() => (outroRateio.value
+  ? textoDaDivisao(outroRateio.value, usuarioId.value, id => membros.value?.find(m => m.user_id === id)?.exibicao ?? 'Alguém')
+  : null))
 // Abre como o combinado: confirmar sem olhar não pode trocar quem paga.
 watch([jaVemTodoMes, () => props.item], ([ja]) => {
   if (!ja) return
   if (!divisaoTocada.value && divisaoCombinada.value) divisao.value = divisaoCombinada.value
   if (!descricaoTocada.value) descricao.value = recorrente.value!.descricao
 }, { immediate: true })
+function escolherDivisao(d: DivisaoRapida) {
+  divisao.value = d
+  divisaoTocada.value = true
+}
 const vemTodoMes = computed({
-  get: () => todoMesEscolhido.value ?? (jaVemTodoMes.value && (props.modo === 'pessoal' || !!divisaoCombinada.value)),
+  get: () => todoMesEscolhido.value ?? jaVemTodoMes.value,
   set: (v: boolean) => { todoMesEscolhido.value = v },
 })
 
@@ -306,7 +316,9 @@ async function salvar() {
           space,
           descricao: descricao.value.trim(),
           plano: item.plano,
-          participantes: casal
+          participantes: outroRateio.value
+            ? outroRateio.value.map(d => ({ user_id: d.user_id, peso: Number(d.peso), informado_como: 'percentual' as const }))
+            : casal
             ? participantesDaDivisao(divisao.value, eu, (membros.value ?? []).map(m => m.user_id))
             : rateioIgual([eu]),
           categoria: categoria.value.trim() || null,
@@ -438,16 +450,17 @@ async function salvar() {
           <legend class="text-sm font-medium">Quem deve</legend>
           <div class="flex flex-wrap gap-2 text-sm">
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="igual" class="accent-primary" @change="divisaoTocada = true"> Metade cada
+              <input :checked="!outroRateio && divisao === 'igual'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('igual')"> Metade cada
             </label>
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-eu" class="accent-primary" @change="divisaoTocada = true"> Só eu
+              <input :checked="!outroRateio && divisao === 'so-eu'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('so-eu')"> Só eu
             </label>
             <label v-if="outro" class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-outro" class="accent-primary" @change="divisaoTocada = true"> Só {{ outro.exibicao }}
+              <input :checked="!outroRateio && divisao === 'so-outro'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('so-outro')"> Só {{ outro.exibicao }}
             </label>
           </div>
-          <p class="text-xs text-muted-foreground">Outro rateio se ajusta depois, editando a compra.</p>
+          <p v-if="textoDoRateio" class="text-xs text-muted-foreground">Como combinado: {{ textoDoRateio }}. Escolha acima para mudar.</p>
+          <p v-else class="text-xs text-muted-foreground">Outro rateio se ajusta depois, editando a compra.</p>
         </fieldset>
 
         <label v-if="podeVirTodoMes" class="flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2">

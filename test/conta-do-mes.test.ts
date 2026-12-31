@@ -432,6 +432,27 @@ describe('contas de todo mês que a pessoa ensinou', () => {
     expect(conta(r, itens, { tipo: 'meu' }).ritmoDiario).toBeGreaterThan(0)
   })
 
+  it('a lançada à mão dá baixa em uma só das duas de mesmo nome', () => {
+    const rs = [academia({ valor: 183 }), academia({ id: 'r2', valor: 200 })]
+    const aMao = compra({ valor: 200, data: '2027-01-06', nome: 'Academia Bia' })
+    const c = criarConta({ itens: [aMao], recorrentes: rs.map(r => recorrenteNaConta(r, EU)), hoje: HOJE }, casal)
+    expect(c.mes('2027-01-01').totalFixas).toBe(183)
+  })
+
+  it('na caixa: o preço novo perto do dia é ela; longe do dia, ou no mês em que já veio, não', () => {
+    const naCaixa = (valor: number, data: string) => [{
+      id: 'x', descricao: 'Academia Bia', valor, sentido: 'saida', data, competencia: `${data.slice(0, 7)}-01`, destino: null,
+      motivo_exclusao: null, parcela_numero: null, parcelas_total: null, chave_compra: null, conta: { tipo: 'cartao' },
+    }]
+    const marcada = (valor: number, data: string, outros: ItemDaConta[] = []) =>
+      marcarRecorrentes([...outros, ...itensDaCaixaNaConta(naCaixa(valor, data), PESSOAL)], naCaixa(valor, data), [academia()], EU)
+        .some(i => i.origem === 'caixa' && !!i.recorrenteId)
+    expect(marcada(260, '2027-01-07')).toBe(true)
+    expect(marcada(260, '2027-01-20')).toBe(false)
+    const dezembro = { ...compra({ valor: 199.99, data: '2026-12-06' }), recorrenteId: 'r1' }
+    expect(marcada(199.99, '2026-12-20', [dezembro])).toBe(false)
+  })
+
   it('a cobrança do mês nunca é a compra planejada', () => {
     const veio = { ...compra({ valor: 200, data: '2026-12-10', nome: 'Academia Bia' }), recorrenteId: 'r1' }
     const prevista = { id: 'p', spaceId: CASAL, descricao: 'Academia Bia', valor: 200, criadaEm: '2026-12-01', lojas: [], recusadas: [] }

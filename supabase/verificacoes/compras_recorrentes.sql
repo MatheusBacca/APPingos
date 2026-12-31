@@ -49,8 +49,7 @@ $$;
 create function pg_temp.rodada(p_desde date, p_linhas jsonb, p_rec text default null) returns int language plpgsql as $$
 declare v int;
 begin
-  perform public.desfazer_recorrentes_sumidas('40000000-0000-0000-0000-000000000001', p_desde,
-    (select coalesce(jsonb_agg(l -> 'provider_id'), '[]') from jsonb_array_elements(p_linhas) l));
+  perform public.desfazer_recorrentes_sumidas('40000000-0000-0000-0000-000000000001', p_desde, p_linhas);
   perform public.ingerir_transacoes('40000000-0000-0000-0000-000000000001', p_desde, p_linhas);
   select coalesce(sum(public.lancar_recorrente('40000000-0000-0000-0000-000000000001', r.id, x.compras)), 0) into v
   from public.compra_recorrente r
@@ -285,5 +284,38 @@ select public.classificar_compra(pg_temp.tx('v05'), '5aaaaaaa-0000-0000-0000-000
 select public.tornar_recorrente(pg_temp.tx('v05'), 'video', 'Video', array[pg_temp.tx('v04')]);
 select pg_temp.checar((select vista_em = '2027-06-10' and ultima_data = '2027-05-10' from public.compra_recorrente where chave = 'video'), 'ensinar por uma antiga sabe que a nova já veio');
 select pg_temp.checar((pg_temp.da('v04')).recorrente_id is not null, 'as anteriores são reconhecidas');
+
+-- ---- A segunda revisão -----------------------------------------------------------------
+
+delete from public.compra_recorrente; delete from public.transacao_bancaria; delete from public.compra; delete from public.acerto_mes; delete from public.notificacao;
+
+select pg_temp.rodada('2026-10-01', jsonb_build_array(
+  pg_temp.l('p1', 'Loja', 20, '2026-11-03', '2026-11-01', false), pg_temp.l('p2', 'Loja', 22, '2026-11-12', '2026-11-01', false),
+  pg_temp.l('p3', 'Loja', 24, '2026-11-20', '2026-11-01', false), pg_temp.l('mu', 'Loja', 21.90, '2026-12-10', '2026-12-01', false),
+  pg_temp.l('nu', 'Loja', 14.90, '2026-12-12', '2026-12-01', false), pg_temp.l('g12', 'Aca Bia', 50, '2026-12-06', '2026-12-01', false)));
+select public.classificar_compra(t.id, '5aaaaaaa-0000-0000-0000-00000000000a', 'Pedido', t.valor, t.data, t.competencia, 1,
+  '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":100,"informado_como":"percentual"}]') from public.transacao_bancaria t where provider_id in ('p1', 'p2', 'p3');
+select pg_temp.ensinar('nu', 'Nuvem'), pg_temp.ensinar('g12', 'Aca Bia');
+select pg_temp.checar((select count(*) = 2 from public.compra_recorrente), 'preparo');
+select public.classificar_compra(pg_temp.tx('mu'), '5aaaaaaa-0000-0000-0000-00000000000a', 'Musica', 21.90, '2026-12-10', '2026-12-01', 1,
+  '[{"user_id":"bbbbbbbb-0000-0000-0000-000000000002","peso":100,"informado_como":"percentual"}]');
+select public.tornar_recorrente(pg_temp.tx('mu'), 'loja', 'Musica', array[pg_temp.tx('p1'), pg_temp.tx('p2'), pg_temp.tx('p3')]);
+select pg_temp.checar((select count(*) = 2 and count(distinct valor) = 2 from public.compra_recorrente where chave = 'loja'), 'de valor próximo, no mesmo mês, são duas, em qualquer ordem');
+select pg_temp.checar((select count(*) = 1 from public.compra where descricao = 'Pedido' and recorrente_id is not null)
+  and (pg_temp.da('p2')).recorrente_id is not null, 'das anteriores, uma por mês, a de valor mais próximo');
+select public.tornar_recorrente(pg_temp.tx('mu'), 'loja', 'Musica Nova');
+select pg_temp.checar((select count(*) = 2 from public.compra_recorrente where chave = 'loja') and exists (select 1 from public.compra_recorrente where descricao = 'Musica Nova'), 'ensinar pela mesma cobrança atualiza');
+
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('g01', 'Aca Bia', 50, '2027-01-06', '2027-01-01', true)));
+create temp table antes_da_troca on commit drop as select (pg_temp.da('g01')).id as compra, (select count(*) from public.notificacao) as avisos;
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('g01c', 'Aca Bia', 50, '2027-01-07', '2027-01-01', false)));
+select pg_temp.checar((pg_temp.da('g01c')).id = (select compra from antes_da_troca)
+  and (select count(*) from public.notificacao) = (select avisos from antes_da_troca), 'confirmada com outro código: a mesma compra, sem aviso de novo');
+
+select pg_temp.rodada('2027-02-01', jsonb_build_array(pg_temp.l('g02', 'Aca Bia', 65, '2027-02-06', '2027-02-01', false)));
+select pg_temp.rodada('2027-03-01', jsonb_build_array(pg_temp.l('g03', 'Aca Bia', 50, '2027-03-06', '2027-03-01', false)), 'nenhuma');
+update public.transacao_bancaria set destino = 'ignorada', classificada_em = now() where provider_id = 'g03';
+select pg_temp.checar(pg_temp.rodada('2027-03-01', jsonb_build_array(pg_temp.l('g03', 'Aca Bia', 50, '2027-03-06', '2027-03-01', false))) = 0, 'a ignorada não vira compra');
+select pg_temp.checar((select ultima_competencia = '2027-03-01' from public.compra_recorrente where chave = 'aca bia'), 'mas conta como a do mês');
 
 rollback;

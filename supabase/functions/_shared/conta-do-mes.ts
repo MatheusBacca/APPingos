@@ -327,7 +327,7 @@ const mediana = (ns: number[]) => {
 }
 
 /** A distância entre dois dias do mês dando a volta: do 30 ao 2 são poucos dias. */
-const distanciaDeDias = (a: number, b: number) => Math.min(Math.abs(a - b), 31 - Math.abs(a - b))
+export const distanciaDeDias = (a: number, b: number) => Math.min(Math.abs(a - b), 31 - Math.abs(a - b))
 
 /**
  * As contas que se repetem todo mês, pelos últimos 90 dias.
@@ -436,13 +436,18 @@ function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray
   const nomes = new Set(fixas.map(f => f.assinatura))
   const semNome = doMes.filter(i => i.origem === 'caixa' && i.parcelas === 1 && !i.recorrenteId && !nomes.has(i.assinatura))
   const usados = new Set<string>()
+  // As que a pessoa ensinou e já vieram; a lançada à mão, sem a marca, dá baixa em uma só.
+  const vieram = new Set(fixas.filter(f => f.recorrenteId
+    && (competencia <= (f.veioAte ?? '') || doMes.some(i => i.recorrenteId === f.recorrenteId))).map(f => f.recorrenteId))
+  for (const i of doMes) {
+    if (i.recorrenteId) continue
+    const [dela] = fixas
+      .filter(f => f.recorrenteId && !vieram.has(f.recorrenteId) && f.spaceId === i.spaceId && f.assinatura === i.assinatura)
+      .sort((a, b) => Math.abs(a.valor - i.valor) - Math.abs(b.valor - i.valor))
+    if (dela) vieram.add(dela.recorrenteId)
+  }
   return fixas.filter((f) => {
-    if (f.recorrenteId) {
-      // A que ficou na caixa (outro valor, por exemplo) também veio: já está no gasto. E a
-      // lançada à mão com o mesmo nome, que ainda não tem a marca, é ela.
-      return competencia > (f.veioAte ?? '') && !doMes.some(i => i.recorrenteId === f.recorrenteId
-        || (!i.recorrenteId && i.spaceId === f.spaceId && i.assinatura === f.assinatura))
-    }
+    if (f.recorrenteId) return !vieram.has(f.recorrenteId)
     if (doMes.some(i => i.assinatura === f.assinatura)) return false
     const veio = semNome.find(i => !usados.has(i.chave)
       && Math.abs(i.valor - f.valor) <= f.valor * 0.05

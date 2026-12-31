@@ -6,7 +6,7 @@
  * que lançamentos da caixa são dela.
  */
 import { chaveDoEstabelecimento } from './estabelecimentos.ts'
-import { assinaturaDe, fracaoDaPessoa } from './conta-do-mes.ts'
+import { assinaturaDe, distanciaDeDias, fracaoDaPessoa } from './conta-do-mes.ts'
 import type { ItemDaConta, RecorrenteNaConta, TransacaoParaConta } from './conta-do-mes.ts'
 
 /** A linha de `compra_recorrente`, como as duas pontas a leem. */
@@ -78,8 +78,9 @@ export function agruparPorRecorrente<T extends Linha>(linhas: ReadonlyArray<T>, 
  * Marca o que está na caixa e é cobrança de uma conta de todo mês (as antigas, de antes
  * de ensinar, e a que mudou de preço). Continuam no gasto do mês em que estão, mas não
  * viram outra conta fixa com o nome do banco nem gasto do dia a dia. Uma por mês, a de
- * valor mais próximo: outra compra na mesma loja é gasto comum. Só as minhas: a caixa é
- * da pessoa.
+ * valor mais próximo, e nenhuma no mês em que ela já veio: outra compra na mesma loja é
+ * gasto comum. Com preço bem diferente (mais de 20%), só perto do dia dela. Só as minhas:
+ * a caixa é da pessoa.
  */
 export function marcarRecorrentes(
   itens: ReadonlyArray<ItemDaConta>,
@@ -93,12 +94,15 @@ export function marcarRecorrentes(
     for (const l of linhas) daLinha.set(l.id, minhas.get(id)!)
   }
 
+  const jaVeio = new Set(itens.filter(i => i.origem === 'compra' && i.recorrenteId).map(i => `${i.recorrenteId}|${i.data.slice(0, 7)}`))
   const melhor = new Map<string, { chave: string, distancia: number }>()
   for (const i of itens) {
     const r = i.origem === 'caixa' && i.parcelas === 1 ? daLinha.get(i.id) : undefined
     if (!r) continue
     const mes = `${r.id}|${i.data.slice(0, 7)}`
     const distancia = Math.abs(i.valor - Number(r.valor))
+    const longeDoDia = distanciaDeDias(Number(i.data.slice(8, 10)), Number(r.ultima_data.slice(8, 10))) > 6
+    if (jaVeio.has(mes) || (distancia > Number(r.valor) * 0.2 && longeDoDia)) continue
     const atual = melhor.get(mes)
     if (!atual || distancia < atual.distancia) melhor.set(mes, { chave: i.chave, distancia })
   }

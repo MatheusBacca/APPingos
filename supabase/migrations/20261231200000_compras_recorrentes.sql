@@ -102,11 +102,12 @@ create trigger compra_proteger_marcas
 /*
   A partir de uma cobrança que já é compra: gaveta, divisão, categoria e valor saem
   dela. Repetir com outra cobrança da mesma chave atualiza tudo — é assim que se muda
-  a divisão ou se aceita um preço novo. Da mesma chave, mas com menos da metade ou mais
-  do dobro do valor, é outra assinatura.
+  a divisão ou se aceita um preço novo. É outra assinatura da mesma loja se o valor não
+  é da mesma ordem (metade ao dobro) ou se as duas vieram no mesmo mês (menos de 20 dias).
 
   `p_anteriores`: as cobranças dela que já eram compra, para a previsão não as contar
-  como gasto do dia a dia. Só as da própria pessoa, e de valor parecido.
+  como gasto do dia a dia. Só as da própria pessoa, uma por mês, a de valor mais próximo:
+  os outros pedidos na mesma loja continuam sendo dia a dia.
 */
 create function public.tornar_recorrente(p_transacao uuid, p_chave text, p_descricao text, p_anteriores uuid[] default '{}')
 returns uuid
@@ -147,7 +148,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text || trim(p_chave), 0));
   select * into v_existe from public.compra_recorrente x
   where x.user_id = auth.uid() and x.chave = trim(p_chave) and t.valor between x.valor / 2 and x.valor * 2
-  order by abs(x.valor - t.valor), x.id
+    and (x.id = c.recorrente_id or abs(t.data - x.ultima_data) >= 20 or (t.data = x.ultima_data and t.valor = x.valor))
+  order by x.id is not distinct from c.recorrente_id desc, abs(x.valor - t.valor), x.id
   limit 1
   for update;
 
@@ -193,8 +195,11 @@ begin
   update public.compra k set recorrente_id = v_id
   where k.recorrente_id is null and k.pago_por = auth.uid() and k.parcelas = 1
     and k.id in (
-      select x.compra_id from public.transacao_bancaria x
-      where x.id = any(p_anteriores) and x.user_id = auth.uid() and x.valor between t.valor / 2 and t.valor * 2
+      select distinct on (date_trunc('month', x.data)) x.compra_id
+      from public.transacao_bancaria x
+      where x.id = any(p_anteriores) and x.user_id = auth.uid() and x.compra_id is not null
+        and x.valor between t.valor / 2 and t.valor * 2 and x.data <= t.data - 20
+      order by date_trunc('month', x.data), abs(x.valor - t.valor), x.data desc, x.id
     );
   return v_id;
 end;
@@ -209,7 +214,8 @@ $$;
 
     - outro valor (mais de 20%): fica na caixa, e a pessoa decide;
     - segunda no mesmo mês (menos de 20 dias): também, pode ser outra assinatura;
-    - já classificada por ela: conta como a do mês, sem criar nada;
+    - já classificada por ela, em qualquer gaveta, ou ignorada: conta como a do mês, sem
+      criar nada;
     - já lançada à mão e sem lançamento do banco: liga a ela;
     - mês já acertado: entra no próximo aberto, para não mexer no que foi pago.
 
@@ -230,7 +236,6 @@ declare
   v_item   jsonb;
   v_mes    date;
   v_compra uuid;
-  v_nova   boolean;
   v_total  int := 0;
 begin
   select * into v_conta from public.conta_bancaria where id = p_conta;
@@ -269,20 +274,17 @@ begin
 
     continue when abs(t.valor - r.valor) > r.valor * 0.2;
 
-    -- A que a pessoa classificou na mesma gaveta é dela, ainda que não seja a mais nova.
+    -- A que a pessoa classificou é dela, ainda que não seja a mais nova nem na mesma gaveta.
     if t.destino = 'compra' then
       update public.compra set recorrente_id = r.id
-      where id = t.compra_id and space_id = r.space_id and parcelas = 1 and recorrente_id is null;
+      where id = t.compra_id and pago_por = r.user_id and parcelas = 1 and recorrente_id is null;
     end if;
 
     continue when t.data < r.ultima_data + 20;
 
-    v_nova := false;
+    v_mes := date_trunc('month', t.competencia)::date;
     if t.destino = 'compra' and t.compra_id is not null then
-      select * into c from public.compra where id = t.compra_id;
-      continue when c.space_id <> r.space_id or c.parcelas > 1;
-      v_compra := c.id;
-      v_mes := c.competencia_inicial;
+      select competencia_inicial into v_mes from public.compra where id = t.compra_id;
     elsif t.destino is null then
       -- A lançada à mão, na mesma gaveta: com o nome dela ("Academia (janeiro)") ou, se só
       -- ela tem esse valor, com qualquer nome. Na dúvida entre duas, não se liga.
@@ -303,8 +305,8 @@ begin
       if found then
         v_compra := c.id;
         v_mes := c.competencia_inicial;
+        update public.compra set recorrente_id = r.id where id = v_compra;
       else
-        v_mes := date_trunc('month', t.competencia)::date;
         while exists (select 1 from public.acerto_mes a where a.space_id = r.space_id and a.competencia = v_mes) loop
           v_mes := (v_mes + interval '1 month')::date;
         end loop;
@@ -319,21 +321,14 @@ begin
         insert into public.compra_participante (compra_id, user_id, peso, informado_como)
         select v_compra, (d ->> 'user_id')::uuid, (d ->> 'peso')::numeric, d ->> 'informado_como'
         from jsonb_array_elements(r.divisao) d;
-        v_nova := true;
       end if;
 
       update public.transacao_bancaria
       set destino = 'compra', compra_id = v_compra, classificada_em = now()
       where id = t.id;
       v_total := v_total + 1;
-    else
-      -- Ignorada, salário, aporte: a pessoa disse outra coisa.
-      continue;
     end if;
 
-    if not v_nova then
-      update public.compra set recorrente_id = r.id where id = v_compra;
-    end if;
     r.valor := t.valor;
     r.antes_data := r.ultima_data;
     r.antes_competencia := r.ultima_competencia;
@@ -400,8 +395,12 @@ $$;
 /*
   As que sumiram de uma leitura completa. Roda ANTES de `ingerir_transacoes`: com duas
   academias do mesmo valor, lá a compra de uma passaria para a cobrança da outra.
+
+  A que só trocou de código (chegou outra igual, com o mesmo nome) fica para aquela
+  função, que passa a compra adiante: apagar e criar de novo avisaria a outra pessoa duas
+  vezes de um gasto que não mudou.
 */
-create function public.desfazer_recorrentes_sumidas(p_conta uuid, p_desde date, p_provider_ids jsonb)
+create function public.desfazer_recorrentes_sumidas(p_conta uuid, p_desde date, p_linhas jsonb)
 returns int
 language sql
 security definer
@@ -410,7 +409,15 @@ as $$
   select public.desfazer_lancadas_sozinhas(coalesce(array_agg(t.id), '{}'))
   from public.transacao_bancaria t
   where t.conta_id = p_conta and t.pendente and t.destino = 'compra' and t.data >= p_desde
-    and not p_provider_ids ? t.provider_id;
+    and not exists (select 1 from jsonb_array_elements(p_linhas) l where l ->> 'provider_id' = t.provider_id)
+    and not exists (
+      select 1 from jsonb_array_elements(p_linhas) l
+      where l ->> 'descricao' = t.descricao and (l ->> 'valor')::numeric = t.valor
+        and l ->> 'sentido' = t.sentido and abs((l ->> 'data')::date - t.data) <= 3
+        and not exists (
+          select 1 from public.transacao_bancaria o where o.user_id = t.user_id and o.provider_id = l ->> 'provider_id'
+        )
+    );
 $$;
 
 /*
@@ -438,7 +445,7 @@ create trigger transacao_bancaria_devolver_sozinha
   execute function public.ao_devolver_lancada_sozinha();
 
 /*
-  A de 20261226100000 com duas diferenças: não leva a compra para um mês já acertado, e
+  A de 20261226100000 com duas diferenças: não tira nem põe a compra num mês já acertado, e
   a conta de todo mês fica sabendo em que mês a cobrança ficou.
 */
 create or replace function public.ajustar_compra_confirmada(p_transacao uuid, p_valor_antes numeric, p_competencia_antes date)
@@ -469,7 +476,7 @@ begin
   if v_agora <> v_antes then
     update public.compra c set competencia_inicial = v_agora
     where c.id = t.compra_id and c.competencia_inicial = v_antes
-      and not exists (select 1 from public.acerto_mes a where a.space_id = c.space_id and a.competencia = v_agora);
+      and not exists (select 1 from public.acerto_mes a where a.space_id = c.space_id and a.competencia in (v_antes, v_agora));
     if found then
       update public.compra_recorrente r set ultima_competencia = v_agora
       from public.compra c
