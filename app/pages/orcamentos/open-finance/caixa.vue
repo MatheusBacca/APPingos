@@ -52,7 +52,7 @@ import { formatarDia, hojeIso, nomeDoMes, primeiroDoMes } from '@/lib/datas'
 import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { mensagemDeErro } from '@/lib/utils'
-import { avisoDeMesAcertado, itensDaCaixa } from '~/lib/caixa-de-entrada'
+import { avisoDeMesAcertado, itensDaCaixa, modoDaPendente } from '~/lib/caixa-de-entrada'
 import type { ItemDaCaixa, ModoClassificacao } from '~/lib/caixa-de-entrada'
 import {
   FILTRO_INICIAL,
@@ -137,9 +137,8 @@ async function sincronizarAgora() {
 useConciliacaoPix(transacoes)
 
 const itens = computed(() => itensDaCaixa(transacoes.value ?? []))
-// Pendente não tem o que fazer até o banco lançar (no cartão, às vezes só no
-// fechamento da fatura): fica num bloco recolhido no fim, para não empurrar
-// para baixo o que dá para classificar agora.
+// Pendente ainda pode mudar no banco (no cartão, às vezes até o fechamento da
+// fatura): fica num bloco recolhido no fim, onde dá para confirmar a compra antes.
 const prontas = computed(() => itens.value.filter(i => !i.pendente))
 const pendentes = computed(() => itens.value.filter(i => i.pendente))
 
@@ -340,6 +339,14 @@ function abrir(item: ItemDaCaixa, modo?: ModoClassificacao) {
   else selecionada.value = item.chave
 }
 
+const ROTULO_DA_PENDENTE = { 'casal': 'Compartilhada', 'pessoal': 'Pessoal', 'ja-lancei': 'Já lancei' } as const
+
+function modosDaPendente(item: ItemDaCaixa): Array<keyof typeof ROTULO_DA_PENDENTE> {
+  return modoDaPendente(item, contaDe(item.principal.conta_id)) === 'casal'
+    ? ['casal', 'pessoal', 'ja-lancei']
+    : ['pessoal', 'casal', 'ja-lancei']
+}
+
 /** Ao fechar o diálogo de um destino, no celular o modal também fecha: a compra foi resolvida (ou a pessoa desistiu). */
 function fecharClassificacao() {
   emClassificacao.value = null
@@ -470,7 +477,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
     <Card v-else-if="!prontas.length && pendentes.length">
       <CardContent class="flex items-center gap-3 text-sm text-muted-foreground">
         <InboxIcon class="size-5" />
-        Nada pronto para classificar. O que está pendente no banco aparece aqui quando for lançado.
+        Nada lançado para classificar. O que está pendente no banco está logo abaixo, e já dá para confirmar.
       </CardContent>
     </Card>
 
@@ -684,12 +691,12 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
       <summary class="flex cursor-pointer list-none items-center justify-between gap-2 p-3 text-sm">
         <span>
           <span class="font-medium">Pendentes no banco em {{ nomeDoMes(mes).toLowerCase() }} ({{ pendentesDoMes.length }})</span>
-          <span class="block text-xs text-muted-foreground">Dá para classificar quando o banco lançar — no cartão, às vezes só no fechamento da fatura.</span>
+          <span class="block text-xs text-muted-foreground">Já dá para confirmar as compras: quando o banco lançar, o app liga sozinho, sem duplicar.</span>
         </span>
         <ChevronDownIcon class="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
       <ul class="divide-y border-t">
-        <li v-for="item in pendentesDoMes" :key="item.chave" class="flex items-baseline justify-between gap-3 px-3 py-2">
+        <li v-for="item in pendentesDoMes" :key="item.chave" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm">{{ item.plano.descricao }}</p>
             <p class="text-xs text-muted-foreground">
@@ -700,6 +707,19 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
           <span class="shrink-0 text-sm tabular-nums" :class="item.sentido === 'entrada' ? 'text-emerald-600 dark:text-emerald-400' : ''">
             {{ item.sentido === 'entrada' ? '+' : '' }}{{ dinheiro(item.transacoes.reduce((s, t) => s + Number(t.valor), 0)) }}
           </span>
+          <!-- O destino do cartão vem primeiro; o outro e o "Já lancei" ficam ao lado. -->
+          <div v-if="item.sentido === 'saida'" class="flex basis-full flex-wrap gap-1.5">
+            <Button
+              v-for="modo in modosDaPendente(item)"
+              :key="modo"
+              size="sm"
+              :variant="modo === modosDaPendente(item)[0] ? 'secondary' : 'ghost'"
+              :aria-label="`${ROTULO_DA_PENDENTE[modo]}: ${item.plano.descricao}`"
+              @click="abrir(item, modo)"
+            >
+              {{ ROTULO_DA_PENDENTE[modo] }}
+            </Button>
+          </div>
         </li>
       </ul>
     </details>

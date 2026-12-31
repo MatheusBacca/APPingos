@@ -3359,6 +3359,14 @@ export type Database = {
         Args: { p_agrupamento: string; p_produto: Json }
         Returns: string
       }
+      ajustar_compra_confirmada: {
+        Args: {
+          p_competencia_antes: string
+          p_transacao: string
+          p_valor_antes: number
+        }
+        Returns: undefined
+      }
       alternar_curtida: { Args: { p_foto: string }; Returns: boolean }
       anunciar_versao: {
         Args: { p_descricao: string; p_titulo: string; p_versao: string }
@@ -3479,6 +3487,16 @@ export type Database = {
       compartilhar_meta: {
         Args: { p_meta: string; p_space: string }
         Returns: undefined
+      }
+      compra_ja_lancada: {
+        Args: {
+          p_data: string
+          p_parcelas: number
+          p_space: string
+          p_user: string
+          p_valor: number
+        }
+        Returns: string
       }
       conceder_pins: {
         Args: {
@@ -3916,7 +3934,7 @@ export type Database = {
       status_do_email: { Args: never; Returns: Json }
       token_de_escuta: { Args: { p_user: string }; Returns: string }
       transacao_da_caixa: {
-        Args: { p_transacao: string }
+        Args: { p_aceita_pendente?: boolean; p_transacao: string }
         Returns: {
           atualizada_em: string
           boleto: Json | null

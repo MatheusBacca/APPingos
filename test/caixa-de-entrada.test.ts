@@ -9,6 +9,7 @@ import {
   candidatasJaLancei,
   competenciaDoSalario,
   itensDaCaixa,
+  modoDaPendente,
   participantesDaDivisao,
 } from '~/lib/caixa-de-entrada'
 import type { TransacaoDaCaixa } from '~/lib/caixa-de-entrada'
@@ -85,6 +86,26 @@ describe('itens da caixa', () => {
   it('valor numérico vindo do PostgREST como texto não quebra o plano', () => {
     const [item] = itensDaCaixa([linha({ valor: '12.50' as unknown as number })])
     expect(item!.plano.valor_total).toBe(12.5)
+  })
+})
+
+describe('confirmar a pendente', () => {
+  const item = (cartao_final: string | null) => ({ principal: linha({ pendente: true, cartao_final }) })
+  const cartoes = [{ final: '0750', destino: 'casal' }, { final: '4079', destino: 'herdar' }]
+
+  it('segue o destino do final do cartão, e não o da conta', () => {
+    expect(modoDaPendente(item('0750'), { destino: 'pessoal', cartoes })).toBe('casal')
+  })
+
+  it('o final que herda, ou desconhecido, segue a conta', () => {
+    expect(modoDaPendente(item('4079'), { destino: 'casal', cartoes })).toBe('casal')
+    expect(modoDaPendente(item('4079'), { destino: 'pessoal', cartoes })).toBe('pessoal')
+    expect(modoDaPendente(item(null), { destino: 'casal', cartoes: null })).toBe('casal')
+  })
+
+  it('sem destino definido, é pessoal', () => {
+    expect(modoDaPendente(item('0750'), { destino: 'perguntar', cartoes: [] })).toBe('pessoal')
+    expect(modoDaPendente(item('0750'), null)).toBe('pessoal')
   })
 })
 

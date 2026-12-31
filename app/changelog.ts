@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.22.0',
+    titulo: 'Confirme a compra antes do banco',
+    descricao: 'As compras pendentes do cartão já podem ser divididas na Caixa de entrada. Quando o banco confirmar, o app liga sozinho, sem duplicar.',
+    data: '2026-12-31',
+  },
+  {
     versao: '1.21.0',
     titulo: 'Cada lugar com o nome que você der',
     descricao: 'Em Orçamentos, as regras aprendidas guardam um nome seu para o estabelecimento: digite na descrição ao classificar, ou toque no lápis em Regras aprendidas, e as próximas compras de lá já chegam com esse nome — o açougue do extrato vira o Frigo Life.',
