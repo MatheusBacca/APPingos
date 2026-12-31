@@ -141,6 +141,7 @@ declare
   v_id      uuid;
   v_vista   date;
   v_existe  public.compra_recorrente%rowtype;
+  v_anterior uuid;
 begin
   select * into t from public.transacao_bancaria where id = p_transacao and user_id = auth.uid();
   if not found or t.destino is distinct from 'compra' or t.compra_id is null or t.sentido <> 'saida' then
@@ -211,16 +212,18 @@ begin
   end if;
 
   update public.compra set recorrente_id = v_id where id = c.id;
-  update public.compra k set recorrente_id = v_id
-  where k.recorrente_id is null and k.pago_por = auth.uid() and k.parcelas = 1
-    and public.vaga_da_recorrente(v_id, k.data_compra, k.id)
-    and k.id in (
-      select distinct on (date_trunc('month', x.data)) x.compra_id
-      from public.transacao_bancaria x
-      where x.id = any(p_anteriores) and x.user_id = auth.uid() and x.compra_id is not null
-        and x.valor between t.valor / 2 and t.valor * 2 and x.data <= t.data - 20
-      order by date_trunc('month', x.data), abs(x.valor - t.valor), x.data desc, x.id
-    );
+  -- Uma a uma: a vaga só enxerga as que já foram marcadas.
+  for v_anterior in
+    select x.compra_id
+    from public.transacao_bancaria x
+    where x.id = any(p_anteriores) and x.user_id = auth.uid() and x.compra_id is not null
+      and x.valor between t.valor / 2 and t.valor * 2 and x.data <= t.data - 20
+    order by date_trunc('month', x.data) desc, abs(x.valor - t.valor), x.data desc, x.id
+  loop
+    update public.compra k set recorrente_id = v_id
+    where k.id = v_anterior and k.recorrente_id is null and k.pago_por = auth.uid() and k.parcelas = 1
+      and public.vaga_da_recorrente(v_id, k.data_compra, k.id);
+  end loop;
   return v_id;
 end;
 $$;
@@ -460,6 +463,8 @@ begin
     and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
   update public.compra c set recorrente_id = null
   where c.id = old.compra_id and c.recorrente_id is not null
+    -- Quem saiu do espaço não edita mais a compra (`validar_compra`), mas ainda a devolve.
+    and exists (select 1 from public.membership m where m.space_id = c.space_id and m.user_id = c.pago_por)
     and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
   return null;
 end;

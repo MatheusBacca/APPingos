@@ -380,4 +380,20 @@ select public.classificar_compra(pg_temp.tx('av'), '5aaaaaaa-0000-0000-0000-0000
 select public.tornar_recorrente(pg_temp.tx('m01'), 'loja', 'Musica', array[pg_temp.tx('av'), pg_temp.tx('m12')]);
 select pg_temp.checar((pg_temp.da('av')).recorrente_id is null and (pg_temp.da('m12')).recorrente_id is not null, 'o avulso do mês que já tem a sua continua avulso');
 
+-- As anteriores, uma a uma: a de 28/11 disputa a vaga com a de 05/12, e a de novembro é a de 05/11.
+delete from public.compra_recorrente; delete from public.transacao_bancaria; delete from public.compra;
+select pg_temp.rodada('2026-10-01', jsonb_build_array(pg_temp.l('n05', 'Loja', 20, '2026-11-05', '2026-11-01', false), pg_temp.l('n28', 'Loja', 22.90, '2026-11-28', '2026-11-01', false),
+  pg_temp.l('d05', 'Loja', 22.90, '2026-12-05', '2026-12-01', false), pg_temp.l('j05', 'Loja', 22.90, '2027-01-05', '2027-01-01', false)));
+select public.classificar_compra(t.id, '5aaaaaaa-0000-0000-0000-00000000000a', 'Musica', t.valor, t.data, t.competencia, 1,
+  '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":100,"informado_como":"percentual"}]') from public.transacao_bancaria t where provider_id in ('n05', 'n28', 'd05', 'j05');
+select public.tornar_recorrente(pg_temp.tx('j05'), 'loja', 'Musica', array[pg_temp.tx('n05'), pg_temp.tx('n28'), pg_temp.tx('d05')]);
+select pg_temp.checar((pg_temp.da('n05')).recorrente_id is not null and (pg_temp.da('d05')).recorrente_id is not null and (pg_temp.da('n28')).recorrente_id is null, 'das anteriores, nunca duas a menos de 20 dias');
+
+-- Saiu do espaço: a cobrança ainda volta para a caixa.
+set local session_replication_role = replica;
+delete from public.membership where space_id = '5aaaaaaa-0000-0000-0000-00000000000a' and user_id = 'aaaaaaaa-0000-0000-0000-000000000001';
+set local session_replication_role = origin;
+select public.devolver_para_caixa(pg_temp.tx('j05'));
+select pg_temp.checar((select compra_id is null from public.transacao_bancaria where provider_id = 'j05'), 'quem saiu do espaço ainda devolve a cobrança');
+
 rollback;
