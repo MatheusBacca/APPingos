@@ -10,9 +10,11 @@ import type { MaybeRefOrGetter } from 'vue'
 import { hojeIso, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { criarConta, itemDaCompra, itensDaCaixaNaConta, JANELA_DA_CONTA } from '~/lib/conta-do-mes'
 import type { CompraParaConta, CompraPrevista, DadosDaConta, ItemDaConta } from '~/lib/conta-do-mes'
+import { marcarRecorrentes, recorrenteNaConta } from '~/lib/recorrentes'
 import { ligacoesPossiveis, paraLigar } from '~/lib/ligar-previstas'
 import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
 import { useAjustesDeFixa, useComprasPrevistas } from '~/composables/useComprasPrevistas'
+import { useComprasRecorrentes } from '~/composables/useComprasRecorrentes'
 import { useMembrosDosEspacos } from '~/composables/useMembros'
 import { buscarParcelas } from '~/composables/useOrcamento'
 import { useUsuarioId } from '~/composables/useUsuarioId'
@@ -65,9 +67,14 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
 
   const caixa = useTransacoesDaCaixa()
 
+  const recorrentes = useComprasRecorrentes()
+
   const itens = computed<ItemDaConta[]>(() => [
     ...lidas.value.linhas.map(l => itemDaCompra(l.compra as CompraParaConta, l, eu.value, espacoPessoalId.value)),
-    ...itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
+    ...marcarRecorrentes(
+      itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
+      caixa.data.value ?? [], recorrentes.data.value ?? [], eu.value,
+    ),
   ])
 
   // ---- O que ainda não aconteceu ------------------------------------------------
@@ -104,6 +111,7 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
   const dados = computed<DadosDaConta>(() => ({
     itens: itens.value,
     ajustes: ajustes.data.value ?? [],
+    recorrentes: (recorrentes.data.value ?? []).map(r => recorrenteNaConta(r, eu.value)),
     previstas: previstas.value,
     foraDoRitmo: foraDoRitmo.value,
     talvezChegaram: ligacoes.value,
@@ -132,7 +140,7 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
     meuGasto,
     gastoDoCasal,
     carregando: computed(() => !store.espacos.length || lidas.value.carregando || caixa.isPending.value
-      || previsoes.isPending.value || ajustes.isPending.value || (compartilhados.value.length > 0 && membros.isPending.value)),
-    erro: computed(() => lidas.value.erro || caixa.isError.value || previsoes.isError.value || ajustes.isError.value),
+      || previsoes.isPending.value || ajustes.isPending.value || recorrentes.isPending.value || (compartilhados.value.length > 0 && membros.isPending.value)),
+    erro: computed(() => lidas.value.erro || caixa.isError.value || previsoes.isError.value || ajustes.isError.value || recorrentes.isError.value),
   }
 }

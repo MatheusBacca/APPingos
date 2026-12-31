@@ -148,8 +148,16 @@ const maiores = computed(() => [...props.conta.itens].sort((a, b) => b.peso - a.
             <span class="block truncate">{{ m.titulo }}</span>
             <span class="block text-xs text-muted-foreground">{{ formatarDiaCurto(m.data) }} · {{ NOTA_DA_MARCA[m.tipo] }}</span>
           </span>
+          <NuxtLink
+            v-if="m.fixa?.recorrenteId"
+            to="/orcamentos/open-finance/regras"
+            class="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            :aria-label="`Ver em Regras: ${m.titulo}`"
+          >
+            Ver em Regras
+          </NuxtLink>
           <button
-            v-if="m.fixa"
+            v-else-if="m.fixa"
             type="button"
             class="shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             :aria-label="`Não é conta fixa: ${m.titulo}`"

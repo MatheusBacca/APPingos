@@ -77,7 +77,7 @@ import {
   vencimentosDasFaturas,
   type TransacaoNormalizada,
 } from '../_shared/importacao-bancaria.ts'
-import { avisarPiora, ligarPrevistas } from '../_shared/depois-da-leitura.ts'
+import { avisarPiora, conferirRecorrentes, ligarPrevistas } from '../_shared/depois-da-leitura.ts'
 import { COR_CATEGORIA_BASE, agruparPorRegra, categoriaBaseDoNome } from '../_shared/estabelecimentos.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -226,6 +226,12 @@ async function tratarWebhook(
 async function depoisDaLeitura(supabase: SupabaseClient, pessoas: string[], inicio: string) {
   const hoje = dataLocal(new Date().toISOString())
   for (const pessoa of new Set(pessoas)) {
+    try {
+      await conferirRecorrentes(supabase, pessoa, hoje)
+    }
+    catch (e) {
+      console.error(`contas de todo mês de ${pessoa} não conferidas:`, e instanceof Error ? e.message : String(e))
+    }
     try {
       await ligarPrevistas(supabase, pessoa, hoje)
     }
@@ -544,6 +550,16 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       .eq('automatica', true)
     if (erroRegras) console.error('regras automáticas não lidas:', erroRegras.message)
 
+    /*
+      O que a pessoa ensinou a esperar todo mês. Sem conseguir ler, melhor parar: o
+      cartão designado lançaria a cobrança meio a meio, com a divisão errada.
+    */
+    const { data: recorrentes, error: erroRecorrentes } = await supabase
+      .from('compra_recorrente')
+      .select('id, chave')
+      .eq('user_id', conexao.user_id)
+    if (erroRecorrentes) throw new Error(erroRecorrentes.message)
+
     let total = 0
     for (const contaPluggy of contasPluggy) {
       const conta = contaDoApp.get(contaPluggy.id)
@@ -561,6 +577,32 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       })
       if (error) throw new Error(error.message)
       total += Number(data ?? 0)
+
+      // Com o banco ainda coletando, a lista pode vir pela metade: não é sinal de que sumiu.
+      if (item.status === 'UPDATED') {
+        const { error: erroSumidas } = await supabase.rpc('desfazer_recorrentes_sumidas', {
+          p_conta: conta.id,
+          p_desde: de,
+          p_provider_ids: linhas.map(l => l.provider_id),
+        })
+        if (erroSumidas) console.error('recorrentes sumidas não conferidas:', erroSumidas.message)
+      }
+
+      /*
+        As contas de todo mês vêm antes do cartão designado e das regras, e o que é
+        delas não passa por eles: a de outro valor espera na caixa, com a pessoa.
+      */
+      const daRecorrente = new Set<string>()
+      for (const [recorrenteId, doGrupo] of agruparPorRegra(linhas, recorrentes ?? [])) {
+        for (const l of doGrupo) daRecorrente.add(l.provider_id)
+        const { error: erroRecorrente } = await supabase.rpc('lancar_recorrente', {
+          p_conta: conta.id,
+          p_recorrente: recorrenteId,
+          p_compras: comprasParaLancar(doGrupo, true),
+        })
+        if (erroRecorrente) console.error(`recorrente ${recorrenteId} não lançada:`, erroRecorrente.message)
+      }
+      const restantes = linhas.filter(l => !daRecorrente.has(l.provider_id))
 
       /*
         Os cartões por final (o físico, o virtual, os adicionais). Cada um pode ter
@@ -585,13 +627,13 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       if (conta.destino === 'casal' || conta.destino === 'pessoal') {
         const { error: erroLancar } = await supabase.rpc('lancar_compras_do_cartao', {
           p_conta: conta.id,
-          p_compras: comprasParaLancar(linhas.filter(l => destinoDaLinha(l) === conta.destino)),
+          p_compras: comprasParaLancar(restantes.filter(l => destinoDaLinha(l) === conta.destino)),
         })
         if (erroLancar) throw new Error(erroLancar.message)
       }
       for (const cartao of cartoes) {
         if (cartao.destino !== 'casal' && cartao.destino !== 'pessoal') continue
-        const doCartao = linhas.filter(l => l.cartao_final === cartao.final)
+        const doCartao = restantes.filter(l => l.cartao_final === cartao.final)
         if (!doCartao.length) continue
         const { error: erroCartao } = await supabase.rpc('lancar_compras_do_cartao', {
           p_conta: conta.id,
@@ -602,7 +644,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       }
 
       // As regras automáticas valem para o que fica em "perguntar".
-      const aPerguntar = linhas.filter(l => destinoDaLinha(l) === 'perguntar')
+      const aPerguntar = restantes.filter(l => destinoDaLinha(l) === 'perguntar')
       if (aPerguntar.length && regrasAutomaticas?.length) {
         const grupos = agruparPorRegra(aPerguntar, regrasAutomaticas)
         for (const [regraId, doGrupo] of grupos) {

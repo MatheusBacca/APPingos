@@ -32,7 +32,7 @@ const SECOES = [
   },
   {
     titulo: 'Calendário',
-    texto: 'Os dias do mês escolhido no gráfico de cima. Quanto mais forte a cor, maior o gasto; toque em um dia para ver o que tem nele. As marcas mostram contas fixas esperadas, compras previstas, salário e quando cada fatura fecha e vence. Conta fixa é a que se repetiu todo mês nos últimos três, em dia e valor parecidos; se uma não for, toque em "Não é fixa". Parcela de compra antiga aparece no dia 1.',
+    texto: 'Os dias do mês escolhido no gráfico de cima. Quanto mais forte a cor, maior o gasto; toque em um dia para ver o que tem nele. As marcas mostram contas fixas esperadas, compras previstas, salário e quando cada fatura fecha e vence. Conta fixa é a que se repetiu todo mês nos últimos três, em dia e valor parecidos; se uma não for, toque em "Não é fixa". A que você marca como "Vem todo mês", na caixa de entrada, é esperada desde a primeira: entra sozinha quando o banco traz e sai da previsão se parar de vir. Parcela de compra antiga aparece no dia 1.',
   },
   {
     titulo: 'Mês a mês',

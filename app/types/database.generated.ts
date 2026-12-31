@@ -341,8 +341,10 @@ export type Database = {
           data_compra: string
           descricao: string
           id: string
+          lancada_sozinha: boolean
           pago_por: string
           parcelas: number
+          recorrente_id: string | null
           registrado_por: string
           space_id: string
           valor_total: number
@@ -355,8 +357,10 @@ export type Database = {
           data_compra?: string
           descricao: string
           id?: string
+          lancada_sozinha?: boolean
           pago_por: string
           parcelas?: number
+          recorrente_id?: string | null
           registrado_por: string
           space_id: string
           valor_total: number
@@ -369,8 +373,10 @@ export type Database = {
           data_compra?: string
           descricao?: string
           id?: string
+          lancada_sozinha?: boolean
           pago_por?: string
           parcelas?: number
+          recorrente_id?: string | null
           registrado_por?: string
           space_id?: string
           valor_total?: number
@@ -381,6 +387,13 @@ export type Database = {
             columns: ["categoria_id"]
             isOneToOne: false
             referencedRelation: "categoria"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_recorrente_id_fkey"
+            columns: ["recorrente_id"]
+            isOneToOne: false
+            referencedRelation: "compra_recorrente"
             referencedColumns: ["id"]
           },
           {
@@ -529,6 +542,82 @@ export type Database = {
             columns: ["transacao_id"]
             isOneToOne: false
             referencedRelation: "transacao_bancaria"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      compra_recorrente: {
+        Row: {
+          cancelada_em: string | null
+          categoria_id: string | null
+          chave: string
+          conta_id: string | null
+          created_at: string
+          descricao: string
+          divisao: Json
+          id: string
+          space_id: string
+          ultima_competencia: string
+          ultima_data: string
+          updated_at: string
+          user_id: string
+          valor: number
+          vista_em: string
+        }
+        Insert: {
+          cancelada_em?: string | null
+          categoria_id?: string | null
+          chave: string
+          conta_id?: string | null
+          created_at?: string
+          descricao: string
+          divisao: Json
+          id?: string
+          space_id: string
+          ultima_competencia: string
+          ultima_data: string
+          updated_at?: string
+          user_id: string
+          valor: number
+          vista_em: string
+        }
+        Update: {
+          cancelada_em?: string | null
+          categoria_id?: string | null
+          chave?: string
+          conta_id?: string | null
+          created_at?: string
+          descricao?: string
+          divisao?: Json
+          id?: string
+          space_id?: string
+          ultima_competencia?: string
+          ultima_data?: string
+          updated_at?: string
+          user_id?: string
+          valor?: number
+          vista_em?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compra_recorrente_categoria_id_fkey"
+            columns: ["categoria_id"]
+            isOneToOne: false
+            referencedRelation: "categoria"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_recorrente_conta_id_fkey"
+            columns: ["conta_id"]
+            isOneToOne: false
+            referencedRelation: "conta_bancaria"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compra_recorrente_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "space"
             referencedColumns: ["id"]
           },
         ]
@@ -3535,6 +3624,10 @@ export type Database = {
         Returns: undefined
       }
       concluir_memoria: { Args: { p_memoria: string }; Returns: undefined }
+      conferir_recorrentes: {
+        Args: { p_hoje: string; p_user: string }
+        Returns: number
+      }
       contrapartes_reconhecidas: {
         Args: never
         Returns: {
@@ -3591,6 +3684,14 @@ export type Database = {
       descompartilhar_meta: {
         Args: { p_meta: string; p_space: string }
         Returns: undefined
+      }
+      desfazer_recorrentes_sumidas: {
+        Args: { p_conta: string; p_desde: string; p_provider_ids: Json }
+        Returns: number
+      }
+      lancar_recorrente: {
+        Args: { p_compras: Json; p_conta: string; p_recorrente: string }
+        Returns: number
       }
       levar_compra_prevista: {
         Args: {
@@ -3950,6 +4051,10 @@ export type Database = {
       sou_dono_do_interesse: { Args: { p_interesse: string }; Returns: boolean }
       status_do_email: { Args: never; Returns: Json }
       token_de_escuta: { Args: { p_user: string }; Returns: string }
+      tornar_recorrente: {
+        Args: { p_chave: string; p_descricao: string; p_transacao: string }
+        Returns: string
+      }
       transacao_da_caixa: {
         Args: { p_aceita_pendente?: boolean; p_transacao: string }
         Returns: {

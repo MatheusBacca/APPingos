@@ -17,8 +17,8 @@ export interface MarcaDoDia {
   data: string
   titulo: string
   valor: number | null
-  /** Para corrigir uma conta fixa detectada errado. */
-  fixa?: { spaceId: string | null, assinatura: string, descricao: string }
+  /** Para corrigir uma conta fixa detectada errado. Com `recorrenteId`, foi a pessoa que ensinou. */
+  fixa?: { spaceId: string | null, assinatura: string, descricao: string, recorrenteId?: string }
 }
 
 export interface DiaDoCalendario {
@@ -77,7 +77,7 @@ export function marcasDaConta(conta: Pick<ContaDoMes, 'competencia' | 'fixasQueF
       data: f.data,
       titulo: f.descricao,
       valor: f.peso,
-      fixa: { spaceId: f.spaceId, assinatura: f.assinatura, descricao: f.descricao },
+      fixa: { spaceId: f.spaceId, assinatura: f.assinatura, descricao: f.descricao, recorrenteId: f.recorrenteId },
     })),
     ...conta.previstas.map((p): MarcaDoDia => ({
       chave: `prevista:${p.id}`,

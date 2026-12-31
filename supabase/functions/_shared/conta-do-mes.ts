@@ -87,6 +87,8 @@ export interface ItemDaConta {
   pendente?: boolean
   /** Mudou de lugar, não foi gasto: não pesa e não pode ser uma compra prevista. */
   aplicacao?: boolean
+  /** É uma cobrança desta conta de todo mês (`compra_recorrente`). */
+  recorrenteId?: string
 }
 
 /** "NETFLIX.COM 08/12" e "Netflix com" são a mesma conta. */
@@ -111,6 +113,7 @@ export interface CompraParaConta {
   categoria?: { nome: string, cor?: string | null } | null
   /** No banco foi aplicação ou resgate: quem marca é o banco de dados (ver `ehAplicacao`). */
   aplicacao?: boolean
+  recorrente_id?: string | null
 }
 
 export interface ParcelaParaConta {
@@ -168,6 +171,7 @@ export function itemDaCompra(
     parcelas: compra.parcelas,
     assinatura: assinaturaDe(compra.descricao),
     ...(aplicacao ? { aplicacao } : {}),
+    ...(compra.recorrente_id ? { recorrenteId: compra.recorrente_id } : {}),
   }
 }
 
@@ -297,6 +301,23 @@ export interface ContaFixa {
   minhaFracao: number
   dia: number
   ajustada: boolean
+  /** A conta de todo mês que a pessoa ensinou; ausente na que o app achou pela repetição. */
+  recorrenteId?: string
+  /** O último mês que ela já cobriu. */
+  veioAte?: string
+}
+
+/** O que a pessoa ensinou a esperar (`compra_recorrente`), do ponto de vista de quem olha. */
+export interface RecorrenteNaConta {
+  id: string
+  spaceId: string
+  assinatura: string
+  descricao: string
+  valor: number
+  minhaFracao: number
+  dia: number
+  veioAte: string
+  cancelada: boolean
 }
 
 const mediana = (ns: number[]) => {
@@ -316,15 +337,23 @@ const distanciaDeDias = (a: number, b: number) => Math.min(Math.abs(a - b), 31 -
  * veio nem neste mês nem no passado foi cancelada. Pelo mês da DATA, e não da
  * competência: a assinatura que cai perto do fechamento do cartão pula de fatura
  * e apareceria duas vezes num mês e nenhuma no outro.
+ *
+ * As que a pessoa ensinou (`recorrentes`) valem desde a primeira, sem esperar três
+ * meses, e saem quando o banco para de trazer.
  */
-export function contasFixas(itens: ReadonlyArray<ItemDaConta>, ajustes: ReadonlyArray<AjusteDeFixa>, hoje: string): ContaFixa[] {
+export function contasFixas(
+  itens: ReadonlyArray<ItemDaConta>,
+  ajustes: ReadonlyArray<AjusteDeFixa>,
+  hoje: string,
+  recorrentes: ReadonlyArray<RecorrenteNaConta> = [],
+): ContaFixa[] {
   const mes = ancora(hoje)
   const desde = maisMeses(mes, -3)
   const grupos = new Map<string, ItemDaConta[]>()
   const chaveDe = (spaceId: string | null, assinatura: string) => `${spaceId ?? ''}|${assinatura}`
 
   for (const i of itens) {
-    if (i.parcelas > 1 || i.valor <= 0 || !i.assinatura || i.data < desde || i.data > hoje) continue
+    if (i.recorrenteId || i.parcelas > 1 || i.valor <= 0 || !i.assinatura || i.data < desde || i.data > hoje) continue
     const chave = chaveDe(i.spaceId, i.assinatura)
     grupos.set(chave, [...(grupos.get(chave) ?? []), i])
   }
@@ -352,6 +381,27 @@ export function contasFixas(itens: ReadonlyArray<ItemDaConta>, ajustes: Readonly
     })
   }
 
+  for (const r of recorrentes) {
+    const chave = chaveDe(r.spaceId, r.assinatura)
+    if (r.cancelada) {
+      fixas.delete(chave)
+      continue
+    }
+    // O banco muda o mês de uma cobrança ao confirmá-la: vale o da compra, se ela está na janela.
+    const meses = itens.filter(i => i.recorrenteId === r.id && i.origem === 'compra').map(i => i.competencia).sort()
+    fixas.set(chave, {
+      spaceId: r.spaceId,
+      assinatura: r.assinatura,
+      descricao: r.descricao,
+      valor: centavos(r.valor),
+      minhaFracao: r.minhaFracao,
+      dia: r.dia,
+      ajustada: false,
+      recorrenteId: r.id,
+      veioAte: meses.at(-1) ?? r.veioAte,
+    })
+  }
+
   for (const a of ajustes) {
     const chave = chaveDe(a.space_id, a.assinatura)
     if (!a.fixa) {
@@ -371,6 +421,7 @@ export function contasFixas(itens: ReadonlyArray<ItemDaConta>, ajustes: Readonly
       minhaFracao: detectada?.minhaFracao ?? (referencia ? referencia.minhaParte / referencia.valor : 1),
       dia: a.dia ?? detectada?.dia ?? (referencia ? partes(referencia.data).dia : 1),
       ajustada: true,
+      ...(detectada?.recorrenteId ? { recorrenteId: detectada.recorrenteId, veioAte: detectada.veioAte } : {}),
     })
   }
 
@@ -383,11 +434,15 @@ export function contasFixas(itens: ReadonlyArray<ItemDaConta>, ajustes: Readonly
  * sempre), pelo valor quase igual em dia próximo — senão contariam duas vezes. Cada
  * lançamento paga uma só: a Netflix que veio não faz sumir o Spotify do mesmo preço.
  */
-function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<ItemDaConta>): ContaFixa[] {
+function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<ItemDaConta>, competencia: string): ContaFixa[] {
   const nomes = new Set(fixas.map(f => f.assinatura))
-  const semNome = doMes.filter(i => i.origem === 'caixa' && i.parcelas === 1 && !nomes.has(i.assinatura))
+  const semNome = doMes.filter(i => i.origem === 'caixa' && i.parcelas === 1 && !i.recorrenteId && !nomes.has(i.assinatura))
   const usados = new Set<string>()
   return fixas.filter((f) => {
+    if (f.recorrenteId) {
+      // A que ficou na caixa (outro valor, por exemplo) também veio: já está no gasto.
+      return competencia > (f.veioAte ?? '') && !doMes.some(i => i.recorrenteId === f.recorrenteId)
+    }
     if (doMes.some(i => i.assinatura === f.assinatura)) return false
     const veio = semNome.find(i => !usados.has(i.chave)
       && Math.abs(i.valor - f.valor) <= f.valor * 0.05
@@ -428,6 +483,7 @@ export function parcelaPrevista(p: Pick<CompraPrevista, 'valor' | 'parcelas' | '
 export interface DadosDaConta {
   itens: ReadonlyArray<ItemDaConta>
   ajustes?: ReadonlyArray<AjusteDeFixa>
+  recorrentes?: ReadonlyArray<RecorrenteNaConta>
   previstas?: ReadonlyArray<CompraPrevista>
   /**
    * Previsões com uma compra que pode ser elas, ainda sem resposta. A compra já está no
@@ -489,7 +545,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const itens = itensNaVisao(dados.itens, visao)
 
   const pesoDaFixa = (f: ContaFixa) => (visao.tipo === 'casal' ? f.valor : f.valor * f.minhaFracao)
-  const fixas = contasFixas(dados.itens, dados.ajustes ?? [], hoje)
+  const fixas = contasFixas(dados.itens, dados.ajustes ?? [], hoje, dados.recorrentes)
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
   const assinaturasFixas = new Set(fixas.map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
 
@@ -502,7 +558,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
 
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
-    i.numero === 1 && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`) && !dados.foraDoRitmo?.has(i.id)
+    i.numero === 1 && !i.recorrenteId && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`) && !dados.foraDoRitmo?.has(i.id)
 
   const inicioDaJanela = maisDias(hoje, -JANELA_DO_RITMO)
   const naJanela = itens.filter(i => variavel(i) && i.data >= inicioDaJanela && i.data < hoje)
@@ -526,7 +582,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
 
     const fixasQueFaltam = situacao === 'fechado'
       ? []
-      : fixasQueNaoVieram(fixas, doMes)
+      : fixasQueNaoVieram(fixas, doMes, competencia)
           .map(f => ({ ...f, peso: pesoDaFixa(f), data: diaNaCompetencia(competencia, f.dia) }))
 
     // Mês encerrado não tem previsão: a compra aconteceu (e está nos itens) ou não.

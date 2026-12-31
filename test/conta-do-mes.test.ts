@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { assinaturaDe, contasFixas, criarConta, diaDoItem, itemDaCompra, itensDaCaixaNaConta, parcelaPrevista, pesoNaCaixa, seloDoMes, simularCompra, sobraDoMes } from '~/lib/conta-do-mes'
-import type { CompraPrevista, ItemDaConta, TransacaoParaConta } from '~/lib/conta-do-mes'
+import type { CompraPrevista, ItemDaConta, TransacaoParaConta, Visao } from '~/lib/conta-do-mes'
+import { marcarRecorrentes, recorrenteNaConta } from '~/lib/recorrentes'
+import type { RecorrenteLida } from '~/lib/recorrentes'
 import { ligacoesPossiveis } from '~/lib/ligar-previstas'
 import { competenciaDaTransacao, normalizarTransacao } from '~/lib/importacao-bancaria'
 
@@ -374,5 +376,51 @@ describe('selo e sobra', () => {
   it('a sobra desconta os aportes; sem salário não se inventa', () => {
     expect(sobraDoMes(5000, 3000, 500)).toBe(1500)
     expect(sobraDoMes(null, 3000, 500)).toBeNull()
+  })
+})
+
+describe('contas de todo mês que a pessoa ensinou', () => {
+  const academia = (d: Partial<RecorrenteLida> = {}): RecorrenteLida => ({
+    id: 'r1', space_id: CASAL, user_id: EU, chave: 'academia bia', descricao: 'Academia Bia', valor: 199.99,
+    divisao: [{ user_id: ELA, peso: 100 }], ultima_data: '2026-12-06', ultima_competencia: DEZ, vista_em: '2026-12-06',
+    cancelada_em: null, ...d,
+  })
+  const conta = (r: RecorrenteLida, itens: ItemDaConta[], visao: Visao, quem = EU) =>
+    criarConta({ itens, recorrentes: [recorrenteNaConta(r, quem)], hoje: HOJE }, visao)
+  const casal: Visao = { tipo: 'casal', spaceId: CASAL }
+
+  it('é prevista desde a primeira, nos próximos meses, e pesa só para quem deve', () => {
+    const noCasal = conta(academia(), [], casal)
+    expect(noCasal.mes(DEZ).fixasQueFaltam).toEqual([])
+    expect(noCasal.mes('2027-01-01')).toMatchObject({ totalFixas: 199.99 })
+    expect(noCasal.mes('2027-05-01')).toMatchObject({ totalFixas: 199.99 })
+    expect(conta(academia(), [], { tipo: 'meu' }).mes('2027-01-01').totalFixas).toBe(0)
+    expect(conta(academia(), [], { tipo: 'meu' }, ELA).mes('2027-01-01').totalFixas).toBe(199.99)
+  })
+
+  it('a que chegou deixa de faltar, mesmo com outro nome', () => {
+    const veio = { ...compra({ valor: 199.99, data: '2027-01-06', nome: 'Academia (janeiro)' }), recorrenteId: 'r1' }
+    const c = conta(academia(), [veio], casal)
+    expect(c.mes('2027-01-01')).toMatchObject({ gasto: 199.99, totalFixas: 0 })
+    expect(c.mes('2027-02-01').totalFixas).toBe(199.99)
+  })
+
+  it('a cancelada sai da previsão, mesmo com três meses de história', () => {
+    const antes = ['2026-10', '2026-11', '2026-12'].map(m => compra({ valor: 199.99, data: `${m}-06`, nome: 'Academia Bia' }))
+    expect(conta(academia({ cancelada_em: '2026-12-16' }), antes, casal).mes('2027-01-01').totalFixas).toBe(0)
+  })
+
+  it('as cobranças antigas da caixa não viram outra conta fixa nem gasto do dia a dia', () => {
+    const caixa = ['2026-09', '2026-10', '2026-11'].map((m, i) => ({
+      id: `t${i}`, descricao: 'Academia Bia', valor: 199.99, sentido: 'saida', data: `${m}-06`, competencia: `${m}-01`, destino: null,
+      motivo_exclusao: null, parcela_numero: null, parcelas_total: null, chave_compra: null, conta: { tipo: 'cartao' },
+    }))
+    const itens = marcarRecorrentes(itensDaCaixaNaConta(caixa, PESSOAL), caixa, [academia()], EU)
+    const minha = conta(academia(), itens, { tipo: 'meu' })
+    expect(minha.fixas).toEqual([])
+    expect(minha.ritmoDiario).toBe(0)
+    expect(minha.mes('2026-11-01').gasto).toBe(199.99)
+    // Da outra pessoa do casal: o que está na caixa dela não é minha cobrança.
+    expect(marcarRecorrentes(itens.map(i => ({ ...i, recorrenteId: undefined })), caixa, [academia()], ELA).some(i => i.recorrenteId)).toBe(false)
   })
 })

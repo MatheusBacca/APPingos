@@ -13,6 +13,8 @@ import { criarConta, itemDaCompra, JANELA_DA_CONTA, itensDaCaixaNaConta, seloDoM
 import type { AjusteDeFixa, CompraParaConta, DadosDaConta, TransacaoParaConta } from './conta-do-mes.ts'
 import { ligacoesPossiveis, paraLigar } from './compras-previstas.ts'
 import type { PrevistaLida } from './compras-previstas.ts'
+import { COLUNAS_DA_RECORRENTE, marcarRecorrentes, recorrenteNaConta } from './recorrentes.ts'
+import type { RecorrenteLida } from './recorrentes.ts'
 
 /** O pedaço do supabase-js usado aqui. */
 export interface Banco {
@@ -57,7 +59,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
   const pessoal = espacos.find(e => e.space.tipo === 'pessoal')?.space_id ?? null
   if (!ids.length) return null
 
-  const [parcelas, caixa, previstas, ajustes, membros] = await Promise.all([
+  const [parcelas, caixa, previstas, ajustes, membros, recorrentes] = await Promise.all([
     lerTudo<{ compra_id: string, competencia: string, numero: number, valor: number }>(() => banco
       .from('parcela_mensal').select('compra_id, competencia, numero, valor').in('space_id', ids)
       .gte('competencia', mesesAntes(hoje, JANELA_DA_CONTA.antes)).lte('competencia', mesesAntes(hoje, -JANELA_DA_CONTA.depois)).order('compra_id').order('numero')),
@@ -72,13 +74,14 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
     lerTudo<AjusteDeFixa>(() => banco
       .from('conta_fixa_ajuste').select('space_id, assinatura, descricao, fixa, valor, dia').in('space_id', ids).order('space_id').order('assinatura')),
     lerTudo<{ space_id: string }>(() => banco.from('membership').select('space_id, user_id').in('space_id', ids).order('space_id').order('user_id')),
+    lerTudo<RecorrenteLida>(() => banco.from('compra_recorrente').select(COLUNAS_DA_RECORRENTE).in('space_id', ids).order('id')),
   ])
 
   const compras = new Map<string, CompraParaConta>()
   const idsDeCompra = [...new Set(parcelas.map(p => p.compra_id))]
   for (let i = 0; i < idsDeCompra.length; i += 100) {
     const lote = await banco.from('compra')
-      .select('id, space_id, descricao, data_compra, parcelas, aplicacao, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso)')
+      .select('id, space_id, descricao, data_compra, parcelas, aplicacao, recorrente_id, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso)')
       .in('id', idsDeCompra.slice(i, i + 100))
     if (lote.error) throw new Error(lote.error.message)
     for (const c of lote.data as CompraParaConta[]) compras.set(c.id, c)
@@ -89,7 +92,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
       const compra = compras.get(p.compra_id)
       return compra ? [itemDaCompra(compra, p, pessoa, pessoal)] : []
     }),
-    ...itensDaCaixaNaConta(caixa, pessoal),
+    ...marcarRecorrentes(itensDaCaixaNaConta(caixa, pessoal), caixa, recorrentes, pessoa),
   ]
   const usadas = new Set(previstas.flatMap(p => p.compra_id ?? []))
   const abertas = previstas.filter(p => p.estado === 'prevista')
@@ -97,6 +100,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
   const dados: DadosDaConta = {
     itens,
     ajustes,
+    recorrentes: recorrentes.map(r => recorrenteNaConta(r, pessoa)),
     foraDoRitmo: usadas,
     talvezChegaram: [...ligacoes.certas, ...ligacoes.duvidas],
     previstas: abertas.map(p => ({
@@ -148,6 +152,13 @@ export async function avisarPiora(banco: Banco, pessoa: string, hoje: string): P
   })
   if (error) throw new Error(error.message)
   return !!data
+}
+
+/** O que devia ter vindo e não veio foi cancelado. Quem decide é o banco. */
+export async function conferirRecorrentes(banco: Banco, pessoa: string, hoje: string): Promise<number> {
+  const { data, error } = await banco.rpc('conferir_recorrentes', { p_user: pessoa, p_hoje: hoje })
+  if (error) throw new Error(error.message)
+  return Number(data ?? 0)
 }
 
 /** Liga o que é certo. Devolve quantas ligou. */

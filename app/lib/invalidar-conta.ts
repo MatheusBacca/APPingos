@@ -8,7 +8,7 @@
 import type { QueryClient } from '@tanstack/vue-query'
 
 const CHAVES = [
-  'space', 'caixa-de-entrada', 'caixa-de-entrada-contagem', 'cartoes', 'compras-previstas', 'interesses', 'open-finance-novidades',
+  'space', 'caixa-de-entrada', 'caixa-de-entrada-contagem', 'cartoes', 'compras-previstas', 'compras-recorrentes', 'interesses', 'open-finance-novidades',
 ]
 
 export function invalidarContaDoMes(queryClient: QueryClient) {

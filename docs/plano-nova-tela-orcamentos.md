@@ -76,9 +76,10 @@ A migration só acrescenta tabela e colunas, então voltar à versão anterior n
 - A conta: `supabase/functions/_shared/conta-do-mes.ts` (app por `useContaDoMes`, servidor por `depois-da-leitura.ts`).
 - "Esta compra é aquela?": `_shared/compras-previstas.ts`. Gravar e desfazer: `ligar_compra_prevista` e `desfazer_compra_prevista`.
 - O aviso: `avisar_selo_piorou`, chamado depois de cada leitura do banco.
-- Verificações SQL em `supabase/verificacoes/`: `compras_previstas_rls`, `ligar_compra_prevista`, `aviso_do_selo`, `aplicacao_nao_e_gasto`.
+- Verificações SQL em `supabase/verificacoes/`: `compras_previstas_rls`, `ligar_compra_prevista`, `aviso_do_selo`, `aplicacao_nao_e_gasto`, `compras_recorrentes`.
+- As contas de todo mês (`compra_recorrente`): `tornar_recorrente` ensina, `lancar_recorrente` lança a cobrança mesmo pendente e antes do cartão designado, `desfazer_recorrentes_sumidas` tira a pendente que o banco desistiu e `conferir_recorrentes` dá por cancelada a que não veio. O peso na previsão está em `_shared/recorrentes.ts`.
 
-Publicar pede as quatro migrations de 26, 27 e 31/12/2026 e um novo deploy das funções `enviar-emails` (o texto do aviso) e `sincronizar-pluggy`, nesta ordem.
+Publicar pede as cinco migrations de 26, 27 e 31/12/2026 e um novo deploy das funções `enviar-emails` (o texto do aviso) e `sincronizar-pluggy`, nesta ordem.
 
 ## Riscos
 
