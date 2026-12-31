@@ -207,7 +207,7 @@ async function lerLancamentos(supabase: ReturnType<typeof useSupabaseClient<Data
       .from('transacao_bancaria')
       .select(`
         conta_id, valor, sentido, data, motivo_exclusao, fatura_id, parcela_numero, parcelas_total,
-        cartao_final, fatura_prevista,
+        cartao_final, fatura_prevista, destino,
         conta:conta_bancaria!inner(tipo)
       `)
       .eq('conta.tipo', 'cartao')

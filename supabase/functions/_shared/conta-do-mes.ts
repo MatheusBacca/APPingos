@@ -519,12 +519,24 @@ function conferirFixas(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray<Ite
       .sort((a, b) => Math.abs(a.valor - i.valor) - Math.abs(b.valor - i.valor))
     if (dela) vieram.add(dela.recorrenteId)
   }
-  const faltam = fixas.filter((f) => {
-    if (f.recorrenteId) return !vieram.has(f.recorrenteId)
-    if (doMes.some(i => i.assinatura === f.assinatura)) return false
-    const comOutroNome = doMes.find(i => !usados.has(i.chave) && !nomes.has(i.assinatura) && ehCobrancaDe(i, f))
-    if (comOutroNome) pagaram.add(comOutroNome.chave)
-    const veio = comOutroNome ?? semNome.find(i => !usados.has(i.chave)
+  const semBaixa = fixas.filter(f => (f.recorrenteId ? !vieram.has(f.recorrenteId) : !doMes.some(i => i.assinatura === f.assinatura)))
+
+  // Duas contas da mesma loja têm o mesmo nome no banco: cada cobrança dá baixa na de valor mais próximo.
+  const pagas = new Set<ContaFixa>()
+  const pares = semBaixa.flatMap(f => doMes.filter(i => !nomes.has(i.assinatura) && ehCobrancaDe(i, f))
+    .map(i => ({ f, i, distancia: Math.abs(i.valor - f.valor) })))
+    .sort((a, b) => a.distancia - b.distancia || a.i.chave.localeCompare(b.i.chave))
+  for (const { f, i } of pares) {
+    if (pagas.has(f) || usados.has(i.chave)) continue
+    pagas.add(f)
+    usados.add(i.chave)
+    pagaram.add(i.chave)
+  }
+
+  const faltam = semBaixa.filter((f) => {
+    if (pagas.has(f)) return false
+    if (f.recorrenteId) return true
+    const veio = semNome.find(i => !usados.has(i.chave)
       && Math.abs(i.valor - f.valor) <= f.valor * 0.05
       && distanciaDeDias(partes(i.data).dia, f.dia) <= 5)
     if (veio) usados.add(veio.chave)

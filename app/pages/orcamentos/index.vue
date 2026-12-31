@@ -364,13 +364,13 @@ const comoFunciona = ref(false)
             Sem contribuições combinadas.
             <NuxtLink to="/orcamentos/planejamento" class="text-primary underline-offset-2 hover:underline">Combinar</NuxtLink>
           </p>
-          <p v-if="naCaixa.fora" class="text-xs text-muted-foreground">
-            Fora do cartão, {{ dinheiro(naCaixa.fora) }} também esperam destino na
-            <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink>.
-          </p>
           <p v-if="naCaixa.valor" class="text-xs text-muted-foreground" data-testid="na-caixa">
             Inclui {{ dinheiro(naCaixa.valor) }} de {{ naCaixa.quantos === 1 ? '1 lançamento' : `${naCaixa.quantos} lançamentos` }} sem destino na
             <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink><template v-if="comFatura">, 100% seus até você classificar</template>.
+          </p>
+          <p v-if="naCaixa.fora" class="text-xs text-muted-foreground">
+            Fora do cartão, {{ dinheiro(naCaixa.fora) }} esperam destino na
+            <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink>.
           </p>
         </template>
       </ResumoDoMes>

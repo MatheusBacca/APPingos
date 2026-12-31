@@ -163,6 +163,18 @@ describe('conta fixa que já veio com outro nome', () => {
     expect(meu([...caixa(...academia()), veio({ data: '2026-12-15' })]).mes(DEZ).totalFixas).toBe(183.3)
   })
 
+  it('duas contas na mesma loja: cada cobrança dá baixa na de valor mais próximo, em qualquer ordem', () => {
+    const conta = (nome: string, valor: number) => ['2026-09', '2026-10', '2026-11'].map(m => compra({
+      nome, valor, data: `${m}-10`, competencia: `${m}-01`, cobrancas: [cobranca({ descricao: 'LOJA DE APPS' })],
+    }))
+    const contas = [...conta('Musica', 21.9), ...conta('Nuvem', 14.9)]
+    const chegou = (valor: number) => transacao({ valor, descricao: 'LOJA DE APPS', data: '2026-12-10' })
+    for (const ordem of [[14.9, 21.9], [21.9, 14.9]]) {
+      expect(meu([...contas, ...caixa(...ordem.map(chegou))]).mes(DEZ).fixasQueFaltam).toEqual([])
+    }
+    expect(meu([...contas, ...caixa(chegou(14.9))]).mes(DEZ).fixasQueFaltam.map(f => f.descricao)).toEqual(['Musica'])
+  })
+
   it('a cobrança de uma conta de todo mês não paga outra', () => {
     expect(meu([...caixa(...academia()), veio({ recorrente: 'r1' })]).mes(DEZ).totalFixas).toBe(183.3)
   })
@@ -208,6 +220,12 @@ describe('os três lugares da tela mostram o mesmo valor', () => {
       expect(resumo.find('[data-testid="projecao"]').exists()).toBe(true)
     })
   }
+
+  it('quando o banco listou menos que a minha parte, a lista não chama aquilo de fatura inteira', () => {
+    const f = { estado: 'aberta' as const, total: 0, projecao: 0, fechamento: '2027-01-04', vencimento: '2027-01-11' }
+    const w = mount(FaturasDoMes, { global, props: { competencia: DEZ, faturas: [{ id: 'roxo', nome: 'Roxo', banco: 'Roxo', minha: 100, fatura: f }], minha: 100, carregando: false, erro: false, temCartao: true } })
+    expect(w.text()).toMatch(/o banco listou R\$\s0,00 até agora/)
+  })
 
   it('no casal o resumo continua com o gasto do mês e sem fatura', () => {
     const mes = casal(itens).mes(DEZ)
