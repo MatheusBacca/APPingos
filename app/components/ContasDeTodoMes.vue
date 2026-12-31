@@ -11,7 +11,9 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { mensagemDeErro } from '@/lib/utils'
 import { situacaoDaConta, textoDaDivisao } from '~/lib/contas-de-todo-mes'
+import { recorrenteDaLinha } from '~/lib/recorrentes'
 import type { RecorrenteLida } from '~/lib/recorrentes'
+import { useTransacoesDaCaixa } from '~/composables/useCaixaDeEntrada'
 import { useComprasRecorrentes, usePararDeEsperar } from '~/composables/useComprasRecorrentes'
 import { nomeDaPessoa, usePessoas } from '~/composables/useMembros'
 import { useUsuarioId } from '~/composables/useUsuarioId'
@@ -23,21 +25,27 @@ const eu = useUsuarioId()
 const { dinheiro } = useValoresOcultos()
 const { data: recorrentes, isPending, isError } = useComprasRecorrentes()
 const { data: pessoas } = usePessoas()
+const { data: caixa } = useTransacoesDaCaixa()
 const parar = usePararDeEsperar()
 
 const nomeDe = (id: string) => nomeDaPessoa(pessoas.value, id) ?? 'Alguém'
+
+const minhas = computed(() => (recorrentes.value ?? []).filter(r => r.user_id === eu.value))
+const esperandoDestino = (r: RecorrenteLida) =>
+  (caixa.value ?? []).some(t => t.data > r.ultima_data && recorrenteDaLinha(t, minhas.value)?.id === r.id)
 
 const contas = computed(() => (recorrentes.value ?? []).map(r => ({
   r,
   espaco: store.espacos.find(e => e.id === r.space_id)?.nome ?? 'Espaço',
   divisao: textoDaDivisao(r.divisao, eu.value, nomeDe),
-  situacao: situacaoDaConta(r, r.user_id === eu.value ? null : nomeDe(r.user_id)),
+  // A caixa é de quem tem o cartão: a do outro não aparece aqui.
+  situacao: situacaoDaConta(r, r.user_id === eu.value && esperandoDestino(r)),
 })))
 
 async function pararDeEsperar(r: RecorrenteLida) {
-  if (!confirm(`Parar de esperar "${r.descricao}"? As próximas voltam a aguardar na caixa de entrada. O que já foi lançado fica.`)) return
+  if (!confirm(`Parar de esperar "${r.descricao}"? As próximas deixam de entrar por aqui e saem da previsão. O que já foi lançado fica.`)) return
   try {
-    await parar.mutateAsync(r.id)
+    await parar.mutateAsync(r)
     toast.success(`${r.descricao} não é mais esperada.`)
   }
   catch (e) {
@@ -68,7 +76,7 @@ async function pararDeEsperar(r: RecorrenteLida) {
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium" :class="situacao.tipo === 'cancelada' ? 'text-muted-foreground' : ''">{{ r.descricao }}</p>
             <p class="text-xs text-muted-foreground">{{ espaco }} · {{ divisao }}</p>
-            <p class="text-xs" :class="situacao.tipo === 'outro-valor' ? 'text-amber-800 dark:text-amber-200' : 'text-muted-foreground'">
+            <p class="text-xs" :class="situacao.tipo === 'na-caixa' ? 'text-amber-800 dark:text-amber-200' : 'text-muted-foreground'">
               {{ situacao.texto }}
             </p>
           </div>

@@ -29,26 +29,22 @@ export function textoDaDivisao(
 }
 
 export interface SituacaoDaConta {
-  tipo: 'em-dia' | 'outro-valor' | 'cancelada'
+  tipo: 'em-dia' | 'na-caixa' | 'cancelada'
   texto: string
 }
 
-/** Em que pé ela está. `dono` é o nome de quem tem o cartão, quando não sou eu: a caixa é dela. */
+/**
+ * Em que pé ela está. `naCaixa`: há uma cobrança dela, depois da última, sem destino
+ * (outro valor, ou uma segunda no mês).
+ */
 export function situacaoDaConta(
-  r: Pick<RecorrenteLida, 'ultima_data' | 'ultima_competencia' | 'vista_em' | 'cancelada_em'>,
-  dono: string | null = null,
+  r: Pick<RecorrenteLida, 'ultima_data' | 'ultima_competencia' | 'cancelada_em'>,
+  naCaixa: boolean,
 ): SituacaoDaConta {
   if (r.cancelada_em) {
     return { tipo: 'cancelada', texto: 'Parou de vir. Não é mais esperada; se voltar, entra de novo.' }
   }
-  if (r.vista_em > r.ultima_data) {
-    return {
-      tipo: 'outro-valor',
-      texto: dono
-        ? `Veio com outro valor: está na caixa de entrada de ${dono}.`
-        : 'Veio com outro valor: confira na caixa de entrada.',
-    }
-  }
+  if (naCaixa) return { tipo: 'na-caixa', texto: 'Veio uma que não entrou sozinha: confira na caixa de entrada.' }
   return {
     tipo: 'em-dia',
     texto: `Veio em ${nomeDoMes(r.ultima_competencia).toLowerCase()} · próxima por volta do dia ${partesDaData(r.ultima_data).dia}`,

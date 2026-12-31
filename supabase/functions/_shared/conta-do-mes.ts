@@ -381,27 +381,6 @@ export function contasFixas(
     })
   }
 
-  for (const r of recorrentes) {
-    const chave = chaveDe(r.spaceId, r.assinatura)
-    if (r.cancelada) {
-      fixas.delete(chave)
-      continue
-    }
-    // O banco muda o mês de uma cobrança ao confirmá-la: vale o da compra, se ela está na janela.
-    const meses = itens.filter(i => i.recorrenteId === r.id && i.origem === 'compra').map(i => i.competencia).sort()
-    fixas.set(chave, {
-      spaceId: r.spaceId,
-      assinatura: r.assinatura,
-      descricao: r.descricao,
-      valor: centavos(r.valor),
-      minhaFracao: r.minhaFracao,
-      dia: r.dia,
-      ajustada: false,
-      recorrenteId: r.id,
-      veioAte: meses.at(-1) ?? r.veioAte,
-    })
-  }
-
   for (const a of ajustes) {
     const chave = chaveDe(a.space_id, a.assinatura)
     if (!a.fixa) {
@@ -421,7 +400,26 @@ export function contasFixas(
       minhaFracao: detectada?.minhaFracao ?? (referencia ? referencia.minhaParte / referencia.valor : 1),
       dia: a.dia ?? detectada?.dia ?? (referencia ? partes(referencia.data).dia : 1),
       ajustada: true,
-      ...(detectada?.recorrenteId ? { recorrenteId: detectada.recorrenteId, veioAte: detectada.veioAte } : {}),
+    })
+  }
+
+  /*
+   * O que a pessoa ensinou vem por último e toma o lugar do que se achou pela repetição
+   * com o mesmo nome. Cada uma pelo seu id: duas podem se chamar "Academia".
+   */
+  for (const r of recorrentes) fixas.delete(chaveDe(r.spaceId, r.assinatura))
+  for (const r of recorrentes) {
+    if (r.cancelada) continue
+    fixas.set(`recorrente|${r.id}`, {
+      spaceId: r.spaceId,
+      assinatura: r.assinatura,
+      descricao: r.descricao,
+      valor: centavos(r.valor),
+      minhaFracao: r.minhaFracao,
+      dia: r.dia,
+      ajustada: false,
+      recorrenteId: r.id,
+      veioAte: r.veioAte,
     })
   }
 
@@ -440,8 +438,10 @@ function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray
   const usados = new Set<string>()
   return fixas.filter((f) => {
     if (f.recorrenteId) {
-      // A que ficou na caixa (outro valor, por exemplo) também veio: já está no gasto.
-      return competencia > (f.veioAte ?? '') && !doMes.some(i => i.recorrenteId === f.recorrenteId)
+      // A que ficou na caixa (outro valor, por exemplo) também veio: já está no gasto. E a
+      // lançada à mão com o mesmo nome, que ainda não tem a marca, é ela.
+      return competencia > (f.veioAte ?? '') && !doMes.some(i => i.recorrenteId === f.recorrenteId
+        || (!i.recorrenteId && i.spaceId === f.spaceId && i.assinatura === f.assinatura))
     }
     if (doMes.some(i => i.assinatura === f.assinatura)) return false
     const veio = semNome.find(i => !usados.has(i.chave)

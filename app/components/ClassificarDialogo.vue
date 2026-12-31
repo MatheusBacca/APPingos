@@ -41,7 +41,9 @@ import {
   participantesDaDivisao,
 } from '~/lib/caixa-de-entrada'
 import type { DivisaoRapida, ItemDaCaixa, ModoClassificacao } from '~/lib/caixa-de-entrada'
+import { nomeSemMes } from '~/lib/contas-de-todo-mes'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
+import { recorrenteDaLinha } from '~/lib/recorrentes'
 import { ROTULO_DESTINO_DA_REGRA, limparNomeDaRegra, nomeParaAprender, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
 import { rateioIgual } from '~/types/orcamento'
 import { useCategorias } from '~/composables/useOrcamento'
@@ -96,6 +98,8 @@ const categoriaTocada = ref(false)
 const descricaoTocada = ref(false)
 /** O que a pessoa respondeu em "Vem todo mês"; nulo enquanto não mexeu. */
 const todoMesEscolhido = ref<boolean | null>(null)
+/** A pessoa mexeu na divisão: o combinado da conta de todo mês para de sobrescrever. */
+const divisaoTocada = ref(false)
 
 const { data: renda } = useMinhaRenda()
 
@@ -111,6 +115,7 @@ watch(() => [props.item, props.modo] as const, ([item]) => {
   categoriaTocada.value = false
   divisao.value = 'igual'
   todoMesEscolhido.value = null
+  divisaoTocada.value = false
   compraEscolhida.value = null
   metaEscolhida.value = null
   caixinhaEscolhida.value = null
@@ -140,6 +145,44 @@ const caixinhas = computed(() => (todasAsCaixinhas.value ?? []).filter(c => !c.a
 const salvarCaixinha = useSalvarCaixinha()
 const { data: regras } = useRegrasClassificacao()
 
+// ---- vem todo mês --------------------------------------------------------------
+
+const { data: recorrentes } = useComprasRecorrentes()
+const chaveDaCobranca = computed(() => (props.item ? chaveDoEstabelecimento(props.item.principal.descricao) : ''))
+/** Parcelada já tem as próximas no mês certo; sem chave, não há como reconhecer a próxima. */
+const podeVirTodoMes = computed(() =>
+  (props.modo === 'casal' || props.modo === 'pessoal')
+  && props.item?.sentido === 'saida' && props.item.plano.parcelas === 1 && !!chaveDaCobranca.value,
+)
+const recorrente = computed(() => (props.item
+  ? recorrenteDaLinha(props.item.principal, (recorrentes.value ?? []).filter(r => r.user_id === usuarioId.value))
+  : null))
+/**
+ * É a deste mês (quase sempre com outro preço), e vai para a mesma gaveta: não uma
+ * antiga, nem outra compra no mesmo lugar.
+ */
+const jaVemTodoMes = computed(() => {
+  const r = recorrente.value
+  const p = props.item?.principal
+  return !!r && !!p && podeVirTodoMes.value && p.data >= somarDias(r.ultima_data, 20) && r.space_id === espacoDestino.value
+})
+/** O combinado, quando cabe nas três divisões rápidas. */
+const divisaoCombinada = computed<DivisaoRapida | null>(() => {
+  const partes = (recorrente.value?.divisao ?? []).filter(d => Number(d.peso) > 0)
+  if (partes.length === 1) return partes[0]!.user_id === usuarioId.value ? 'so-eu' : 'so-outro'
+  return partes.length === 2 && Number(partes[0]!.peso) === Number(partes[1]!.peso) ? 'igual' : null
+})
+// Abre como o combinado: confirmar sem olhar não pode trocar quem paga.
+watch([jaVemTodoMes, () => props.item], ([ja]) => {
+  if (!ja) return
+  if (!divisaoTocada.value && divisaoCombinada.value) divisao.value = divisaoCombinada.value
+  if (!descricaoTocada.value) descricao.value = recorrente.value!.descricao
+}, { immediate: true })
+const vemTodoMes = computed({
+  get: () => todoMesEscolhido.value ?? (jaVemTodoMes.value && (props.modo === 'pessoal' || !!divisaoCombinada.value)),
+  set: (v: boolean) => { todoMesEscolhido.value = v },
+})
+
 /*
  * A sugestão com as categorias do espaço de DESTINO: "Mercado" no pessoal e
  * "Supermercado" no casal são nomes diferentes para a mesma coisa. Só para
@@ -166,7 +209,7 @@ watch([sugestao, () => props.modo], ([s, modo]) => {
  */
 watch(sugestao, (s) => {
   if (descricaoTocada.value || !props.item) return
-  descricao.value = s?.nome ?? rotuloParaRegra(props.item.principal)
+  descricao.value = jaVemTodoMes.value ? recorrente.value!.descricao : s?.nome ?? rotuloParaRegra(props.item.principal)
 }, { immediate: true })
 
 /** A descrição vai virar o nome do estabelecimento nas próximas (ou deixar de ser). */
@@ -191,27 +234,6 @@ const categoriaNova = computed(() => {
 const destinoDiferente = computed(() => {
   const d = sugestao.value?.destino
   return d && d !== props.modo ? ROTULO_DESTINO_DA_REGRA[d] : null
-})
-
-// ---- vem todo mês --------------------------------------------------------------
-
-const { data: recorrentes } = useComprasRecorrentes()
-const chaveDaCobranca = computed(() => (props.item ? chaveDoEstabelecimento(props.item.principal.descricao) : ''))
-/** Parcelada já tem as próximas no mês certo; sem chave, não há como reconhecer a próxima. */
-const podeVirTodoMes = computed(() =>
-  (props.modo === 'casal' || props.modo === 'pessoal')
-  && props.item?.sentido === 'saida' && props.item.plano.parcelas === 1 && !!chaveDaCobranca.value,
-)
-const recorrente = computed(() =>
-  (recorrentes.value ?? []).find(r => r.user_id === usuarioId.value && r.chave === chaveDaCobranca.value) ?? null,
-)
-/** A do mês, e não uma antiga nem uma segunda compra no mesmo lugar (a régua de `lancar_recorrente`). */
-const jaVemTodoMes = computed(() =>
-  !!recorrente.value && !!props.item && props.item.principal.data >= somarDias(recorrente.value.ultima_data, 20),
-)
-const vemTodoMes = computed({
-  get: () => todoMesEscolhido.value ?? jaVemTodoMes.value,
-  set: (v: boolean) => { todoMesEscolhido.value = v },
 })
 
 const outro = computed(() => membros.value?.find(m => m.user_id !== usuarioId.value) ?? null)
@@ -276,7 +298,7 @@ async function salvar() {
         const casal = props.modo === 'casal'
         const space = casal ? espacoCasal.value! : espacoPessoal.value!
         const todoMes = podeVirTodoMes.value && vemTodoMes.value
-          ? { transacao: item.principal.id, chave: chaveDaCobranca.value, descricao: limparNomeDaRegra(descricao.value), spaceId: space }
+          ? { transacao: item.principal.id, chave: recorrente.value?.chave ?? chaveDaCobranca.value, descricao: nomeSemMes(descricao.value) || limparNomeDaRegra(descricao.value), valor: Number(item.principal.valor) }
           : null
         await classificar.mutateAsync({
           tipo: 'compra',
@@ -416,13 +438,13 @@ async function salvar() {
           <legend class="text-sm font-medium">Quem deve</legend>
           <div class="flex flex-wrap gap-2 text-sm">
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="igual" class="accent-primary"> Metade cada
+              <input v-model="divisao" type="radio" value="igual" class="accent-primary" @change="divisaoTocada = true"> Metade cada
             </label>
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-eu" class="accent-primary"> Só eu
+              <input v-model="divisao" type="radio" value="so-eu" class="accent-primary" @change="divisaoTocada = true"> Só eu
             </label>
             <label v-if="outro" class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-outro" class="accent-primary"> Só {{ outro.exibicao }}
+              <input v-model="divisao" type="radio" value="so-outro" class="accent-primary" @change="divisaoTocada = true"> Só {{ outro.exibicao }}
             </label>
           </div>
           <p class="text-xs text-muted-foreground">Outro rateio se ajusta depois, editando a compra.</p>
@@ -433,7 +455,7 @@ async function salvar() {
           <span class="min-w-0 text-sm">
             <span class="font-medium">Vem todo mês</span>
             <span class="block text-xs text-muted-foreground">
-              <template v-if="jaVemTodoMes">Você já espera esta conta. Com a caixa marcada, as próximas seguem o valor e a divisão desta.</template>
+              <template v-if="jaVemTodoMes">Você já espera esta conta. Marcado, as próximas seguem o valor e a divisão desta.</template>
               <template v-else>A próxima entra sozinha, com esta divisão, até parar de vir.</template>
             </span>
           </span>

@@ -29,8 +29,8 @@ import { useSpaceStore } from '~/stores/space'
 
 const props = defineProps<{
   linha: LinhaClassificada | null
-  /** Já é esperada todo mês: confirmar atualiza. */
-  existente: boolean
+  /** Já é esperada todo mês, por esta chave: confirmar atualiza. */
+  existente: string | null
 }>()
 
 const emit = defineEmits<{ fechar: [] }>()
@@ -51,13 +51,13 @@ async function salvar() {
   const linha = props.linha
   if (!linha?.compra || !podeSalvar.value) return
   const descricao = limparNomeDaRegra(nome.value)
-  const atualiza = props.existente
+  const atualiza = !!props.existente
   try {
     await tornar.mutateAsync({
       transacao: linha.id,
-      chave: chaveDoEstabelecimento(linha.descricao),
+      chave: props.existente ?? chaveDoEstabelecimento(linha.descricao),
       descricao,
-      spaceId: linha.compra.space_id,
+      valor: Number(linha.valor),
     })
     toast.success(atualiza ? `${descricao}: atualizada para as próximas.` : `${descricao}: a próxima entra sozinha.`)
     emit('fechar')

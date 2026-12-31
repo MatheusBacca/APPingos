@@ -45,18 +45,18 @@ create function pg_temp.l(p_id text, p_desc text, p_valor numeric, p_data date, 
   select jsonb_build_object('pluggy_id', p_id, 'provider_id', p_id, 'descricao', p_desc, 'valor', p_valor, 'sentido', 'saida',
     'data', p_data, 'competencia', p_mes, 'pendente', p_pendente);
 $$;
--- Uma rodada: ingere, desfaz o que sumiu e lança, na ordem da Edge Function.
+-- Uma rodada: desfaz o que sumiu, ingere e lança, na ordem da Edge Function.
 create function pg_temp.rodada(p_desde date, p_linhas jsonb, p_rec text default null) returns int language plpgsql as $$
 declare v int;
 begin
-  perform public.ingerir_transacoes('40000000-0000-0000-0000-000000000001', p_desde, p_linhas);
   perform public.desfazer_recorrentes_sumidas('40000000-0000-0000-0000-000000000001', p_desde,
     (select coalesce(jsonb_agg(l -> 'provider_id'), '[]') from jsonb_array_elements(p_linhas) l));
+  perform public.ingerir_transacoes('40000000-0000-0000-0000-000000000001', p_desde, p_linhas);
   select coalesce(sum(public.lancar_recorrente('40000000-0000-0000-0000-000000000001', r.id, x.compras)), 0) into v
   from public.compra_recorrente r
   cross join lateral (
     select jsonb_agg(jsonb_build_object('provider_ids', jsonb_build_array(l ->> 'provider_id'), 'data_compra', l ->> 'data')) compras
-    from jsonb_array_elements(p_linhas) l where lower(l ->> 'descricao') = r.chave
+    from jsonb_array_elements(p_linhas) l where lower(l ->> 'descricao') = r.chave and (l ->> 'valor')::numeric between r.valor / 2 and r.valor * 2
   ) x where x.compras is not null and (p_rec is null or r.chave = p_rec);
   return v;
 end $$;
@@ -85,7 +85,7 @@ from public.transacao_bancaria t where t.provider_id in ('bia12', 'mae12', 'jogo
 select public.tornar_recorrente(t.id, lower(t.descricao), t.descricao)
 from public.transacao_bancaria t where t.provider_id in ('bia12', 'mae12', 'jogo12');
 select pg_temp.checar((select count(*) = 3 and bool_and(valor > 0 and ultima_competencia = '2026-12-01' and categoria_id is not null) from public.compra_recorrente), 'ensinar copia valor, mês e categoria da compra');
-select pg_temp.erro('insert into public.compra_recorrente (space_id, user_id, chave, descricao, valor, divisao, ultima_data, ultima_competencia, vista_em) select space_id, user_id, ''x'', descricao, valor, divisao, ultima_data, ultima_competencia, vista_em from public.compra_recorrente limit 1', 'ninguém cria à mão');
+select pg_temp.erro('insert into public.compra_recorrente (space_id, user_id, chave, descricao, valor, divisao, ultima_data, ultima_competencia, antes_data, antes_competencia, vista_em) select space_id, user_id, ''x'', descricao, valor, divisao, ultima_data, ultima_competencia, antes_data, antes_competencia, vista_em from public.compra_recorrente limit 1', 'ninguém cria à mão');
 select pg_temp.erro('update public.compra_recorrente set valor = 1', 'nem muda à mão');
 update public.compra set lancada_sozinha = true, recorrente_id = null where descricao like 'Academia Bia%';
 select pg_temp.checar((select not lancada_sozinha and recorrente_id is not null from public.compra where descricao like 'Academia Bia%'), 'as marcas da compra são do servidor');
@@ -136,7 +136,8 @@ select public.devolver_para_caixa(pg_temp.tx('jogo01b'));
 reset role;
 select pg_temp.checar(pg_temp.rodada('2026-12-28', jsonb_build_array(
   pg_temp.l('jogo01b', 'Jogo', 76.90, '2027-01-03', '2026-12-01', true))) = 0, 'a que a pessoa devolveu não volta sozinha');
-select pg_temp.checar((select destino is null from public.transacao_bancaria where provider_id = 'jogo01b'), 'e continua na caixa');
+select pg_temp.checar((select destino is null from public.transacao_bancaria where provider_id = 'jogo01b')
+  and not exists (select 1 from public.compra where data_compra = '2027-01-03'), 'continua na caixa, e a compra que nasceu sozinha não sobra');
 
 -- ---- Outro valor, mês acertado, já lançada à mão -----------------------------------
 
@@ -198,5 +199,91 @@ set local role authenticated;
 delete from public.compra_recorrente where chave = 'academia bia';
 reset role;
 select pg_temp.checar((select count(*) = 2 from public.compra_recorrente) and (pg_temp.da('bia05')).recorrente_id is null, 'parar de esperar deixa as compras que já vieram');
+
+-- ---- O que a revisão encontrou ---------------------------------------------------------
+-- Daqui em diante, tudo de novo: outro casal de contas, na mesma pessoa.
+
+insert into public.membership (space_id, user_id, papel) values ('5aaaaaaa-0000-0000-0000-00000000000a', 'bbbbbbbb-0000-0000-0000-000000000002', 'membro');
+delete from public.compra_recorrente; delete from public.transacao_bancaria; delete from public.compra; delete from public.acerto_mes;
+create function pg_temp.ensinar(p_id text, p_nome text, p_quem text default 'bbbbbbbb-0000-0000-0000-000000000002') returns uuid language plpgsql as $$
+declare t public.transacao_bancaria%rowtype;
+begin
+  select * into t from public.transacao_bancaria where provider_id = p_id;
+  if t.destino is null then
+    perform public.classificar_compra(t.id, '5aaaaaaa-0000-0000-0000-00000000000a', p_nome, t.valor, t.data, t.competencia, 1,
+      jsonb_build_array(jsonb_build_object('user_id', p_quem, 'peso', 100, 'informado_como', 'percentual')));
+  end if;
+  return public.tornar_recorrente(t.id, lower(t.descricao), p_nome);
+end $$;
+
+select pg_temp.rodada('2026-12-01', jsonb_build_array(
+  pg_temp.l('b12', 'Aca Bia', 199.99, '2026-12-06', '2026-12-01', false),
+  pg_temp.l('m12', 'Aca Mae', 199.99, '2026-12-06', '2026-12-01', false),
+  pg_temp.l('mus12', 'Apple', 21.90, '2026-12-10', '2026-12-01', false),
+  pg_temp.l('nuv12', 'Apple', 3.50, '2026-12-12', '2026-12-01', false)));
+select pg_temp.ensinar('b12', 'Aca Bia'), pg_temp.ensinar('m12', 'Aca Mae', 'aaaaaaaa-0000-0000-0000-000000000001'),
+  pg_temp.ensinar('mus12', 'Musica'), pg_temp.ensinar('nuv12', 'Nuvem');
+select pg_temp.checar((select count(*) = 4 from public.compra_recorrente), 'duas assinaturas na mesma loja são duas');
+
+select pg_temp.checar(pg_temp.rodada('2027-01-01', jsonb_build_array(
+  pg_temp.l('b01', 'Aca Bia', 199.99, '2027-01-06', '2027-01-01', true),
+  pg_temp.l('m01', 'Aca Mae', 199.99, '2027-01-06', '2027-01-01', true),
+  pg_temp.l('mus01', 'Apple', 23.90, '2027-01-10', '2027-01-01', true),
+  pg_temp.l('nuv01', 'Apple', 3.50, '2027-01-12', '2027-01-01', true))) = 4, 'e cada cobrança vai para a sua');
+select pg_temp.checar((pg_temp.da('mus01')).descricao = 'Musica' and (pg_temp.da('nuv01')).descricao = 'Nuvem', 'pelo valor');
+
+-- A da Bia é cancelada e a da Mãe troca de código, na mesma leitura.
+select pg_temp.rodada('2027-01-01', jsonb_build_array(
+  pg_temp.l('m01x', 'Aca Mae', 199.99, '2027-01-07', '2027-01-01', true),
+  pg_temp.l('mus01', 'Apple', 23.90, '2027-01-10', '2027-01-01', true),
+  pg_temp.l('nuv01', 'Apple', 3.50, '2027-01-12', '2027-01-01', true)));
+select pg_temp.checar((pg_temp.da('m01x')).descricao = 'Aca Mae' and pg_temp.deve('m01x') = 'a=100'
+  and not exists (select 1 from public.compra where descricao = 'Aca Bia' and data_compra >= '2027-01-01'), 'a compra de uma não passa para a cobrança da outra');
+
+-- Muda de dia com o mesmo código, some e volta com outro.
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('m01x', 'Aca Mae', 199.99, '2027-01-08', '2027-01-01', true)));
+select pg_temp.rodada('2027-01-01', '[]');
+select pg_temp.checar(pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('m01y', 'Aca Mae', 199.99, '2027-01-09', '2027-01-01', true))) = 1, 'mudou de dia, sumiu e voltou: entra de novo');
+
+-- O aviso da Pluggy de que a pendente foi apagada.
+select pg_temp.checar(public.desfazer_lancadas_sozinhas(array[pg_temp.tx('m01y')]) = 1, 'apagada pelo aviso do banco');
+select pg_temp.checar(pg_temp.tx('m01y') is null and not exists (select 1 from public.compra where descricao = 'Aca Mae' and data_compra >= '2027-01-01'), 'a compra vai junto');
+
+-- Mês acertado na confirmação.
+insert into public.acerto_mes (space_id, competencia, pago_por) values ('5aaaaaaa-0000-0000-0000-00000000000a', '2026-12-01', 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('m01z', 'Aca Mae', 199.99, '2027-01-06', '2027-01-01', true)));
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('m01z', 'Aca Mae', 199.99, '2027-01-06', '2026-12-01', false)));
+select pg_temp.checar((pg_temp.da('m01z')).competencia_inicial = '2027-01-01', 'a confirmação não leva a compra para um mês já acertado');
+select pg_temp.rodada('2027-02-01', jsonb_build_array(pg_temp.l('m02', 'Aca Mae', 199.99, '2027-02-06', '2027-02-01', true)));
+select pg_temp.rodada('2027-02-01', jsonb_build_array(pg_temp.l('m02', 'Aca Mae', 199.99, '2027-02-06', '2027-03-01', false)));
+select pg_temp.checar((select ultima_competencia = '2027-03-01' from public.compra_recorrente where chave = 'aca mae'), 'e a conta de todo mês acompanha o mês confirmado');
+
+-- À mão com o mês no nome, e outra do mesmo valor na vez.
+insert into public.compra (space_id, descricao, valor_total, data_compra, competencia_inicial, pago_por, registrado_por) values
+  ('5aaaaaaa-0000-0000-0000-00000000000a', 'Aca Mae (março)', 199.99, '2027-03-05', '2027-03-01', 'aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.rodada('2027-03-01', jsonb_build_array(
+  pg_temp.l('b03', 'Aca Bia', 199.99, '2027-03-06', '2027-03-01', true),
+  pg_temp.l('m03', 'Aca Mae', 199.99, '2027-03-06', '2027-03-01', true)));
+select pg_temp.checar((pg_temp.da('m03')).descricao = 'Aca Mae (março)' and (pg_temp.da('b03')).descricao = 'Aca Bia', 'a lançada à mão vai para a de mesmo nome');
+
+-- Apagar a compra que nasceu sozinha devolve a cobrança, sem erro.
+delete from public.compra where id = (pg_temp.da('b03')).id;
+select pg_temp.checar((select destino is null and compra_id is null from public.transacao_bancaria where provider_id = 'b03'), 'apagar a compra devolve a cobrança para a caixa');
+
+-- Mover a compra de gaveta e a próxima sumir: volta para a de antes, e não para dezembro.
+select pg_temp.rodada('2027-04-01', jsonb_build_array(pg_temp.l('m04', 'Aca Mae', 199.99, '2027-04-06', '2027-04-01', true)));
+delete from public.compra where descricao = 'Aca Mae (março)';
+select pg_temp.rodada('2027-04-01', '[]');
+select pg_temp.checar((select ultima_data = '2027-03-06' and vista_em = '2027-03-06' from public.compra_recorrente where chave = 'aca mae'), 'desfazer volta à cobrança anterior');
+
+-- Ensinar por uma antiga, com a nova já no extrato; e as anteriores ganham a marca.
+select pg_temp.rodada('2027-04-01', jsonb_build_array(
+  pg_temp.l('v04', 'Video', 30, '2027-04-10', '2027-04-01', false), pg_temp.l('v05', 'Video', 30, '2027-05-10', '2027-05-01', false),
+  pg_temp.l('v06', 'Video', 30, '2027-06-10', '2027-06-01', false)));
+select public.classificar_compra(pg_temp.tx('v04'), '5aaaaaaa-0000-0000-0000-00000000000a', 'Video (abril)', 30, '2027-04-10', '2027-04-01', 1, '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":100,"informado_como":"percentual"}]');
+select public.classificar_compra(pg_temp.tx('v05'), '5aaaaaaa-0000-0000-0000-00000000000a', 'Video (maio)', 30, '2027-05-10', '2027-05-01', 1, '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":100,"informado_como":"percentual"}]');
+select public.tornar_recorrente(pg_temp.tx('v05'), 'video', 'Video', array[pg_temp.tx('v04')]);
+select pg_temp.checar((select vista_em = '2027-06-10' and ultima_data = '2027-05-10' from public.compra_recorrente where chave = 'video'), 'ensinar por uma antiga sabe que a nova já veio');
+select pg_temp.checar((pg_temp.da('v04')).recorrente_id is not null, 'as anteriores são reconhecidas');
 
 rollback;

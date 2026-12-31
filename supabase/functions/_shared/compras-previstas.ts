@@ -90,6 +90,8 @@ export function ligacoesPossiveis(
     const nomes = palavras([p.descricao, ...p.lojas].join(' '))
     for (const item of itens) {
       if (item.numero !== 1 || item.valor <= 0 || item.data < p.criadaEm || item.pendente || item.aplicacao) continue
+      // A assinatura do mês não é a compra planejada, e a que entrou sozinha ainda pode sumir.
+      if (item.recorrenteId) continue
       if (item.origem === 'compra' && (item.spaceId !== p.spaceId || usadas.has(item.id))) continue
       if (p.recusadas.includes(item.id)) continue
 

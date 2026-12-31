@@ -405,6 +405,39 @@ describe('contas de todo mês que a pessoa ensinou', () => {
     expect(c.mes('2027-02-01').totalFixas).toBe(199.99)
   })
 
+  it('a do mês lançada à mão, ainda sem a marca, não conta duas vezes', () => {
+    const aMao = compra({ valor: 260, data: '2027-01-06', nome: 'Academia Bia' })
+    expect(conta(academia(), [aMao], casal).mes('2027-01-01')).toMatchObject({ gasto: 260, totalFixas: 0 })
+  })
+
+  it('duas com o mesmo nome são duas, e a cancelada não apaga a ativa', () => {
+    const outra = academia({ id: 'r2', valor: 300 })
+    const mes = (rs: RecorrenteLida[]) =>
+      criarConta({ itens: [], recorrentes: rs.map(r => recorrenteNaConta(r, EU)), hoje: HOJE }, casal).mes('2027-01-01').totalFixas
+    expect(mes([academia(), outra])).toBeCloseTo(499.99)
+    const cancelada = academia({ id: 'r3', cancelada_em: '2026-12-16' })
+    expect(mes([academia(), cancelada])).toBe(199.99)
+    expect(mes([cancelada, academia()])).toBe(199.99)
+  })
+
+  it('outra compra na mesma loja continua gasto do dia a dia, e a previsão fica', () => {
+    const avulsas = [90, 90, 90].map((valor, i) => ({
+      id: `a${i}`, descricao: 'Academia Bia', valor, sentido: 'saida', data: `2026-12-1${i}`, competencia: '2027-01-01', destino: null,
+      motivo_exclusao: null, parcela_numero: null, parcelas_total: null, chave_compra: null, conta: { tipo: 'cartao' },
+    }))
+    const r = academia({ divisao: [{ user_id: EU, peso: 100 }] })
+    const itens = marcarRecorrentes(itensDaCaixaNaConta(avulsas, PESSOAL), avulsas, [r], EU)
+    expect(itens.some(i => i.recorrenteId)).toBe(false)
+    expect(conta(r, itens, { tipo: 'meu' }).mes('2027-01-01').totalFixas).toBe(199.99)
+    expect(conta(r, itens, { tipo: 'meu' }).ritmoDiario).toBeGreaterThan(0)
+  })
+
+  it('a cobrança do mês nunca é a compra planejada', () => {
+    const veio = { ...compra({ valor: 200, data: '2026-12-10', nome: 'Academia Bia' }), recorrenteId: 'r1' }
+    const prevista = { id: 'p', spaceId: CASAL, descricao: 'Academia Bia', valor: 200, criadaEm: '2026-12-01', lojas: [], recusadas: [] }
+    expect(ligacoesPossiveis([prevista], [veio]).certas).toEqual([])
+  })
+
   it('a cancelada sai da previsão, mesmo com três meses de história', () => {
     const antes = ['2026-10', '2026-11', '2026-12'].map(m => compra({ valor: 199.99, data: `${m}-06`, nome: 'Academia Bia' }))
     expect(conta(academia({ cancelada_em: '2026-12-16' }), antes, casal).mes('2027-01-01').totalFixas).toBe(0)

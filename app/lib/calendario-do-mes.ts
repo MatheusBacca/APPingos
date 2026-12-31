@@ -72,7 +72,7 @@ export function diaDaPrevista(p: { competencia: string, data: string | null }, c
 export function marcasDaConta(conta: Pick<ContaDoMes, 'competencia' | 'fixasQueFaltam' | 'previstas'>, hoje: string): MarcaDoDia[] {
   return [
     ...conta.fixasQueFaltam.map((f): MarcaDoDia => ({
-      chave: `fixa:${f.spaceId}:${f.assinatura}`,
+      chave: `fixa:${f.recorrenteId ?? `${f.spaceId}:${f.assinatura}`}`,
       tipo: 'fixa',
       data: f.data,
       titulo: f.descricao,

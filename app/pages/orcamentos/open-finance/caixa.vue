@@ -75,6 +75,7 @@ import type { FiltroDaCaixa, Origem } from '~/lib/caixa-lista'
 import { ROTULO_DESTINO_DA_REGRA, nomeDaTransacao, sugerirClassificacao } from '~/lib/auto-tag'
 import type { Sugestao } from '~/lib/auto-tag'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
+import { recorrenteDaLinha } from '~/lib/recorrentes'
 import { seloDoBanco } from '~/lib/cartoes'
 import { nomeDoBanco } from '~/lib/instituicoes'
 import { useCategorias } from '~/composables/useOrcamento'
@@ -264,6 +265,8 @@ function avisoDoAceite(item: ItemDaCaixa): string | null {
 }
 
 function podeAceitar(item: ItemDaCaixa): boolean {
+  // Aceitar é meio a meio; a de todo mês tem divisão combinada, e passa pelo diálogo.
+  if (recorrenteDaLinha(item.principal, minhasDeTodoMes.value)) return false
   return aceitavel(sugestoes.value.get(item.chave)) && !avisoDoAceite(item)
 }
 
@@ -411,14 +414,13 @@ async function mover(linha: LinhaClassificada) {
 // ---- vem todo mês -------------------------------------------------------------
 
 const { data: recorrentes } = useComprasRecorrentes()
-const chavesDeTodoMes = computed(() =>
-  new Set((recorrentes.value ?? []).filter(r => r.user_id === usuarioId.value).map(r => r.chave)))
+const minhasDeTodoMes = computed(() => (recorrentes.value ?? []).filter(r => r.user_id === usuarioId.value))
 const ensinando = ref<LinhaClassificada | null>(null)
 
 const podeVirTodoMes = (l: LinhaClassificada) =>
   l.destino === 'compra' && !!l.compra && l.sentido === 'saida' && (l.parcelas_total ?? 1) <= 1
   && !!chaveDoEstabelecimento(l.descricao)
-const jaVemTodoMes = (l: LinhaClassificada) => chavesDeTodoMes.value.has(chaveDoEstabelecimento(l.descricao))
+const jaVemTodoMes = (l: LinhaClassificada) => recorrenteDaLinha(l, minhasDeTodoMes.value)
 
 const ROTULO_DESTINO: Record<string, string> = {
   compra: 'Compra',
@@ -802,6 +804,6 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
       @fechar="fecharClassificacao"
     />
 
-    <RecorrenteDialogo :linha="ensinando" :existente="!!ensinando && jaVemTodoMes(ensinando)" @fechar="ensinando = null" />
+    <RecorrenteDialogo :linha="ensinando" :existente="(ensinando && jaVemTodoMes(ensinando)?.chave) || null" @fechar="ensinando = null" />
   </div>
 </template>

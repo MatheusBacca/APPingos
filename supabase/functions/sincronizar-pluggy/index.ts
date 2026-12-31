@@ -78,6 +78,7 @@ import {
   type TransacaoNormalizada,
 } from '../_shared/importacao-bancaria.ts'
 import { avisarPiora, conferirRecorrentes, ligarPrevistas } from '../_shared/depois-da-leitura.ts'
+import { agruparPorRecorrente } from '../_shared/recorrentes.ts'
 import { COR_CATEGORIA_BASE, agruparPorRegra, categoriaBaseDoNome } from '../_shared/estabelecimentos.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
@@ -191,7 +192,14 @@ async function tratarWebhook(
   corpo: { event?: string, itemId?: string, transactionIds?: string[] },
 ) {
   if (corpo.event === 'transactions/deleted' && corpo.transactionIds?.length) {
-    // A compra que já nasceu da transação fica: ela é do espaço, não do extrato.
+    // A compra que já nasceu da transação fica: ela é do espaço, não do extrato. Menos a que
+    // entrou sozinha de uma pendente: sem a linha, a próxima leitura não teria como desfazê-la.
+    const { data: apagadas, error: erroApagadas } = await supabase
+      .from('transacao_bancaria').select('id').in('pluggy_id', corpo.transactionIds)
+    if (erroApagadas) throw new Error(erroApagadas.message)
+    const { error: erroDesfazer } = await supabase
+      .rpc('desfazer_lancadas_sozinhas', { p_transacoes: (apagadas ?? []).map(t => t.id) })
+    if (erroDesfazer) throw new Error(erroDesfazer.message)
     await supabase.from('transacao_bancaria').delete().in('pluggy_id', corpo.transactionIds)
     return
   }
@@ -556,7 +564,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
     */
     const { data: recorrentes, error: erroRecorrentes } = await supabase
       .from('compra_recorrente')
-      .select('id, chave')
+      .select('id, chave, valor')
       .eq('user_id', conexao.user_id)
     if (erroRecorrentes) throw new Error(erroRecorrentes.message)
 
@@ -570,14 +578,6 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       await amostra(`transacoes:${contaPluggy.id}`, amostraDeTransacoes(transacoes))
       const linhas = linhasDaConta(transacoes, { pluggyId: contaPluggy.id, tipo: tipoDaConta(contaPluggy) }, contexto)
 
-      const { data, error } = await supabase.rpc('ingerir_transacoes', {
-        p_conta: conta.id,
-        p_desde: de,
-        p_linhas: linhas,
-      })
-      if (error) throw new Error(error.message)
-      total += Number(data ?? 0)
-
       // Com o banco ainda coletando, a lista pode vir pela metade: não é sinal de que sumiu.
       if (item.status === 'UPDATED') {
         const { error: erroSumidas } = await supabase.rpc('desfazer_recorrentes_sumidas', {
@@ -588,12 +588,20 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
         if (erroSumidas) console.error('recorrentes sumidas não conferidas:', erroSumidas.message)
       }
 
+      const { data, error } = await supabase.rpc('ingerir_transacoes', {
+        p_conta: conta.id,
+        p_desde: de,
+        p_linhas: linhas,
+      })
+      if (error) throw new Error(error.message)
+      total += Number(data ?? 0)
+
       /*
         As contas de todo mês vêm antes do cartão designado e das regras, e o que é
         delas não passa por eles: a de outro valor espera na caixa, com a pessoa.
       */
       const daRecorrente = new Set<string>()
-      for (const [recorrenteId, doGrupo] of agruparPorRegra(linhas, recorrentes ?? [])) {
+      for (const [recorrenteId, doGrupo] of agruparPorRecorrente(linhas, recorrentes ?? [])) {
         for (const l of doGrupo) daRecorrente.add(l.provider_id)
         const { error: erroRecorrente } = await supabase.rpc('lancar_recorrente', {
           p_conta: conta.id,

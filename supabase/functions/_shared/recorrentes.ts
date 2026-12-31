@@ -5,7 +5,7 @@
  * o que o app e a sincronização calculam igual: como cada uma pesa na conta do mês e
  * que lançamentos da caixa são dela.
  */
-import { agruparPorRegra } from './estabelecimentos.ts'
+import { chaveDoEstabelecimento } from './estabelecimentos.ts'
 import { assinaturaDe, fracaoDaPessoa } from './conta-do-mes.ts'
 import type { ItemDaConta, RecorrenteNaConta, TransacaoParaConta } from './conta-do-mes.ts'
 
@@ -41,21 +41,67 @@ export function recorrenteNaConta(r: RecorrenteLida, eu: string | null): Recorre
   }
 }
 
+type Linha = Pick<TransacaoParaConta, 'descricao' | 'estabelecimento_nome' | 'sentido' | 'valor' | 'parcelas_total'>
+type Ensinada = Pick<RecorrenteLida, 'id' | 'chave' | 'valor'>
+
+/**
+ * De qual conta de todo mês é esta linha do extrato: a mesma loja e um valor da mesma
+ * ordem (entre a metade e o dobro — acima disso é outra compra, ou outra assinatura).
+ * Com duas na mesma loja ("APPLE.COM/BILL"), a de valor mais próximo.
+ */
+export function recorrenteDaLinha<R extends Ensinada>(linha: Linha, minhas: ReadonlyArray<R>): R | null {
+  if (linha.sentido !== 'saida' || (linha.parcelas_total ?? 1) > 1) return null
+  const daLoja = (texto: string) => {
+    const chave = chaveDoEstabelecimento(texto)
+    return minhas.filter(r => r.chave === chave)
+  }
+  let candidatas = daLoja(linha.descricao)
+  if (!candidatas.length && linha.estabelecimento_nome) candidatas = daLoja(linha.estabelecimento_nome)
+  const valor = Number(linha.valor)
+  const distancia = (r: R) => Math.abs(Number(r.valor) - valor)
+  return candidatas
+    .filter(r => valor >= Number(r.valor) / 2 && valor <= Number(r.valor) * 2)
+    .sort((a, b) => distancia(a) - distancia(b) || a.id.localeCompare(b.id))[0] ?? null
+}
+
+export function agruparPorRecorrente<T extends Linha>(linhas: ReadonlyArray<T>, minhas: ReadonlyArray<Ensinada>): Map<string, T[]> {
+  const grupos = new Map<string, T[]>()
+  if (!minhas.length) return grupos
+  for (const linha of linhas) {
+    const r = recorrenteDaLinha(linha, minhas)
+    if (r) grupos.set(r.id, [...(grupos.get(r.id) ?? []), linha])
+  }
+  return grupos
+}
+
 /**
  * Marca o que está na caixa e é cobrança de uma conta de todo mês (as antigas, de antes
- * de ensinar). Continuam no gasto do mês em que estão, mas não viram outra conta fixa
- * com o nome do banco nem gasto do dia a dia. Só as minhas: a caixa é da pessoa.
+ * de ensinar, e a que mudou de preço). Continuam no gasto do mês em que estão, mas não
+ * viram outra conta fixa com o nome do banco nem gasto do dia a dia. Uma por mês, a de
+ * valor mais próximo: outra compra na mesma loja é gasto comum. Só as minhas: a caixa é
+ * da pessoa.
  */
 export function marcarRecorrentes(
   itens: ReadonlyArray<ItemDaConta>,
-  caixa: ReadonlyArray<Pick<TransacaoParaConta, 'id' | 'descricao' | 'estabelecimento_nome' | 'sentido'>>,
+  caixa: ReadonlyArray<Linha & { id: string }>,
   recorrentes: ReadonlyArray<RecorrenteLida>,
   eu: string | null,
 ): ItemDaConta[] {
-  const minhas = recorrentes.filter(r => r.user_id === eu)
-  const deQuem = new Map<string, string>()
-  for (const [id, linhas] of agruparPorRegra([...caixa], minhas)) {
-    for (const l of linhas) deQuem.set(l.id, id)
+  const minhas = new Map(recorrentes.filter(r => r.user_id === eu).map(r => [r.id, r]))
+  const daLinha = new Map<string, RecorrenteLida>()
+  for (const [id, linhas] of agruparPorRecorrente(caixa, [...minhas.values()])) {
+    for (const l of linhas) daLinha.set(l.id, minhas.get(id)!)
   }
-  return itens.map(i => (i.origem === 'caixa' && deQuem.has(i.id) ? { ...i, recorrenteId: deQuem.get(i.id)! } : i))
+
+  const melhor = new Map<string, { chave: string, distancia: number }>()
+  for (const i of itens) {
+    const r = i.origem === 'caixa' && i.parcelas === 1 ? daLinha.get(i.id) : undefined
+    if (!r) continue
+    const mes = `${r.id}|${i.data.slice(0, 7)}`
+    const distancia = Math.abs(i.valor - Number(r.valor))
+    const atual = melhor.get(mes)
+    if (!atual || distancia < atual.distancia) melhor.set(mes, { chave: i.chave, distancia })
+  }
+  const marcadas = new Map([...melhor].map(([mes, m]) => [m.chave, mes.split('|')[0]!]))
+  return itens.map(i => (marcadas.has(i.chave) ? { ...i, recorrenteId: marcadas.get(i.chave)! } : i))
 }
