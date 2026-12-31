@@ -439,6 +439,14 @@ describe('contas de todo mês que a pessoa ensinou', () => {
     expect(c.mes('2027-01-01').totalFixas).toBe(183)
   })
 
+  it('outra compra na loja da conta ensinada é dia a dia, se a do mês já veio', () => {
+    const r = academia({ space_id: PESSOAL, divisao: [{ user_id: EU, peso: 100 }] })
+    const daConta = { ...compra({ valor: 199.99, data: '2026-12-06', nome: 'Academia Bia', espaco: PESSOAL }), recorrenteId: 'r1' }
+    const avulsa = compra({ valor: 30, data: '2026-12-12', nome: 'Academia Bia', espaco: PESSOAL })
+    expect(conta(r, [daConta, avulsa], { tipo: 'meu' }).ritmoDiario).toBeGreaterThan(0)
+    expect(conta(r, [avulsa], { tipo: 'meu' }).ritmoDiario).toBe(0)
+  })
+
   it('na caixa: o preço novo perto do dia é ela; longe do dia, ou no mês em que já veio, não', () => {
     const naCaixa = (valor: number, data: string) => [{
       id: 'x', descricao: 'Academia Bia', valor, sentido: 'saida', data, competencia: `${data.slice(0, 7)}-01`, destino: null,

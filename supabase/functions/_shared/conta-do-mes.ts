@@ -552,7 +552,13 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   const pesoDaFixa = (f: ContaFixa) => (visao.tipo === 'casal' ? f.valor : f.valor * f.minhaFracao)
   const fixas = contasFixas(dados.itens, dados.ajustes ?? [], hoje, dados.recorrentes)
     .filter(f => (visao.tipo === 'casal' ? f.spaceId === visao.spaceId : f.minhaFracao > 0))
-  const assinaturasFixas = new Set(fixas.map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
+  const assinaturasFixas = new Set(fixas.filter(f => !f.recorrenteId).map(f => `${f.spaceId ?? ''}|${f.assinatura}`))
+  // Com o nome de uma conta ensinada, sem a marca: é ela (lançada à mão), a não ser que a do
+  // mês já esteja lá — aí é outra compra na mesma loja.
+  const ensinadas = fixas.filter(f => f.recorrenteId)
+  const mesesMarcados = new Set(itens.filter(i => i.recorrenteId).map(i => `${i.recorrenteId}|${i.data.slice(0, 7)}`))
+  const ehEnsinadaSemMarca = (i: ItemNaVisao) => ensinadas.some(f => f.spaceId === i.spaceId && f.assinatura === i.assinatura
+    && !mesesMarcados.has(`${f.recorrenteId}|${i.data.slice(0, 7)}`))
 
   // No casal, a dúvida sobre o que está na caixa de um não muda o número do outro.
   const chegou = new Set((dados.talvezChegaram ?? [])
@@ -563,7 +569,8 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
 
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
-    i.numero === 1 && !i.recorrenteId && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`) && !dados.foraDoRitmo?.has(i.id)
+    i.numero === 1 && !i.recorrenteId && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`)
+    && !ehEnsinadaSemMarca(i) && !dados.foraDoRitmo?.has(i.id)
 
   const inicioDaJanela = maisDias(hoje, -JANELA_DO_RITMO)
   const naJanela = itens.filter(i => variavel(i) && i.data >= inicioDaJanela && i.data < hoje)

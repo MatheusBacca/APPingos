@@ -213,6 +213,7 @@ begin
   update public.compra set recorrente_id = v_id where id = c.id;
   update public.compra k set recorrente_id = v_id
   where k.recorrente_id is null and k.pago_por = auth.uid() and k.parcelas = 1
+    and public.vaga_da_recorrente(v_id, k.data_compra, k.id)
     and k.id in (
       select distinct on (date_trunc('month', x.data)) x.compra_id
       from public.transacao_bancaria x
@@ -236,7 +237,8 @@ $$;
     - já classificada por ela, em qualquer gaveta, ou ignorada: conta como a do mês, sem
       criar nada;
     - já lançada à mão e sem lançamento do banco: liga a ela;
-    - mês já acertado: entra no próximo aberto, para não mexer no que foi pago.
+    - mês já acertado, ou que já tem a dela: entra no próximo livre. A que cai na véspera do
+      fechamento vem do banco no mês anterior, que já tem a sua.
 
   `ultima_data` nunca anda para trás, e só se lança o que é depois dela: a que a
   pessoa devolveu para a caixa não volta sozinha.
@@ -327,7 +329,8 @@ begin
         v_mes := c.competencia_inicial;
         update public.compra set recorrente_id = r.id where id = v_compra;
       else
-        while exists (select 1 from public.acerto_mes a where a.space_id = r.space_id and a.competencia = v_mes) loop
+        while exists (select 1 from public.acerto_mes a where a.space_id = r.space_id and a.competencia = v_mes)
+          or exists (select 1 from public.compra k where k.recorrente_id = r.id and k.competencia_inicial = v_mes) loop
           v_mes := (v_mes + interval '1 month')::date;
         end loop;
 
@@ -442,7 +445,8 @@ $$;
 
 /*
   Devolvida para a caixa, a compra que nasceu sozinha não tem por que ficar: sem o
-  lançamento, ela pesaria no mês junto com ele.
+  lançamento, ela pesaria no mês junto com ele. A que a pessoa fez ou editou fica, mas solta
+  a vaga do mês: a cobrança vai ser classificada de novo.
 */
 create function public.ao_devolver_lancada_sozinha()
 returns trigger
@@ -453,6 +457,9 @@ as $$
 begin
   delete from public.compra c
   where c.id = old.compra_id and c.lancada_sozinha
+    and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
+  update public.compra c set recorrente_id = null
+  where c.id = old.compra_id and c.recorrente_id is not null
     and not exists (select 1 from public.transacao_bancaria o where o.compra_id = c.id);
   return null;
 end;
@@ -465,7 +472,8 @@ create trigger transacao_bancaria_devolver_sozinha
   execute function public.ao_devolver_lancada_sozinha();
 
 /*
-  A de 20261226100000 com duas diferenças: não tira nem põe a compra num mês já acertado, e
+  A de 20261226100000 com três diferenças: não tira nem põe a compra num mês já acertado, não junta duas
+  da mesma conta de todo mês, e
   a conta de todo mês fica sabendo em que mês a cobrança ficou.
 */
 create or replace function public.ajustar_compra_confirmada(p_transacao uuid, p_valor_antes numeric, p_competencia_antes date)
@@ -496,7 +504,8 @@ begin
   if v_agora <> v_antes then
     update public.compra c set competencia_inicial = v_agora
     where c.id = t.compra_id and c.competencia_inicial = v_antes
-      and not exists (select 1 from public.acerto_mes a where a.space_id = c.space_id and a.competencia in (v_antes, v_agora));
+      and not exists (select 1 from public.acerto_mes a where a.space_id = c.space_id and a.competencia in (v_antes, v_agora))
+      and not exists (select 1 from public.compra k where k.recorrente_id = c.recorrente_id and k.id <> c.id and k.competencia_inicial = v_agora);
     if found then
       update public.compra_recorrente r set ultima_competencia = v_agora
       from public.compra c
