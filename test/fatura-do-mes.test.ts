@@ -1,28 +1,20 @@
-/** A fatura de um mês: o total é o do banco, e a minha parte segue o destino de cada compra. */
+/** A fatura de um mês: o total é o do banco, e a minha parte é a da conta do mês. */
 import { describe, expect, it } from 'vitest'
-import { competenciaDaFatura, faturaDoMes, minhaFracaoNaFatura } from '~/lib/cartoes'
-import type { LancamentoComParte } from '~/lib/cartoes'
+import { competenciaDaFatura, faturaDoMes, minhaFaturaDoMes } from '~/lib/cartoes'
+import type { LancamentoComParcela } from '~/lib/cartoes'
 import { fatiasDaConta } from '~/lib/conta-do-mes'
 import type { ItemNaVisao } from '~/lib/conta-do-mes'
 
 const HOJE = '2026-12-16'
 const ciclo = { inicio: '2026-12-05', fechamento: '2027-01-04', vencimento: '2027-01-11', fonte: 'banco' as const }
-const meio = { participantes: [{ user_id: 'eu', peso: 1 }, { user_id: 'ela', peso: 1 }] }
 
-const lanc = (d: Partial<LancamentoComParte> & { valor: number }): LancamentoComParte => ({
+const lanc = (d: Partial<LancamentoComParcela> & { valor: number }): LancamentoComParcela => ({
   conta_id: 'nu', sentido: 'saida', data: '2026-12-10', motivo_exclusao: null, fatura_id: null, fatura_prevista: null,
-  parcela_numero: null, parcelas_total: null, destino: null, compra: null, ...d,
+  parcela_numero: null, parcelas_total: null, ...d,
 })
-const fatura = (competencia: string, lancamentos: LancamentoComParte[], fechadas = [] as Parameters<typeof faturaDoMes>[0]['fechadas']) =>
-  faturaDoMes({ competencia, contaId: 'nu', ciclo, fechadas, lancamentos, eu: 'eu', hoje: HOJE })
-
-describe('minhaFracaoNaFatura', () => {
-  it('segue o destino: rateio, inteira na caixa, nada quando ignorada', () => {
-    expect(minhaFracaoNaFatura({ destino: 'compra', compra: meio }, 'eu')).toBe(0.5)
-    expect(minhaFracaoNaFatura({ destino: null, compra: null }, 'eu')).toBe(1)
-    expect(minhaFracaoNaFatura({ destino: 'ignorada', compra: null }, 'eu')).toBe(0)
-  })
-})
+const dados = (competencia: string, lancamentos: LancamentoComParcela[], fechadas = [] as Parameters<typeof faturaDoMes>[0]['fechadas']) =>
+  ({ competencia, contaId: 'nu', ciclo, fechadas, lancamentos, hoje: HOJE })
+const novembro = { pluggy_bill_id: 'b1', vencimento: '2026-12-11', fechamento: '2026-12-04', total: 999.9 }
 
 describe('faturaDoMes', () => {
   it('o mês da fatura é o anterior ao do vencimento', () => {
@@ -30,33 +22,61 @@ describe('faturaDoMes', () => {
     expect(competenciaDaFatura({ fechamento: '2026-12-31', vencimento: null })).toBe('2026-12-01')
   })
 
-  it('a aberta traz o valor cheio, a minha parte e como deve fechar', () => {
-    const f = fatura('2026-12-01', [lanc({ valor: 200, destino: 'compra', compra: meio }), lanc({ valor: 100 }), lanc({ valor: 40, sentido: 'entrada' })])
+  it('a aberta traz o valor cheio e como deve fechar', () => {
+    const f = faturaDoMes(dados('2026-12-01', [lanc({ valor: 200 }), lanc({ valor: 100 }), lanc({ valor: 40, sentido: 'entrada' })]))
     // 260 em 30 dias (o mínimo) = 8,67 por dia, por 19 dias até fechar.
-    expect(f).toMatchObject({ estado: 'aberta', total: 260, minhaParte: 160, projecao: 424.67 })
+    expect(f).toMatchObject({ estado: 'aberta', total: 260, projecao: 424.67 })
   })
 
   it('a fechada usa o total do banco, mesmo que falte lançamento no extrato', () => {
-    const fechadas = [{ pluggy_bill_id: 'b1', vencimento: '2026-12-11', fechamento: '2026-12-04', total: 999.9 }]
-    const f = fatura('2026-11-01', [lanc({ valor: 200, fatura_id: 'b1', destino: 'compra', compra: meio })], fechadas)
-    expect(f).toMatchObject({ estado: 'fechada', total: 999.9, minhaParte: 100, projecao: null })
-  })
-
-  it('sem os lançamentos lidos, não diz que a minha parte é zero', () => {
-    const fechadas = [{ pluggy_bill_id: 'b0', vencimento: '2026-08-11', fechamento: '2026-08-04', total: 500 }]
-    const dados = { contaId: 'nu', ciclo, fechadas, lancamentos: [], eu: 'eu', hoje: HOJE, competencia: '2026-07-01' }
-    expect(faturaDoMes({ ...dados, completoDesde: '2026-08-01' })).toMatchObject({ total: 500, minhaParte: null })
-    expect(faturaDoMes({ ...dados, completoDesde: '2026-07-01' })).toMatchObject({ total: 500, minhaParte: 0 })
+    expect(faturaDoMes(dados('2026-11-01', [lanc({ valor: 200, fatura_id: 'b1' })], [novembro])))
+      .toMatchObject({ estado: 'fechada', total: 999.9, projecao: null })
   })
 
   it('à frente, só as parcelas que ainda faltam, com as datas do ciclo', () => {
     const itens = [lanc({ valor: 100, parcela_numero: 2, parcelas_total: 3 }), lanc({ valor: 50 })]
-    expect(fatura('2027-01-01', itens)).toMatchObject({ estado: 'futura', total: 100, vencimento: '2027-02-11' })
-    expect(fatura('2027-02-01', itens)).toBeNull()
+    expect(faturaDoMes(dados('2027-01-01', itens))).toMatchObject({ estado: 'futura', total: 100, vencimento: '2027-02-11' })
+    expect(faturaDoMes(dados('2027-02-01', itens))).toBeNull()
   })
 
   it('antes da primeira fatura conhecida não inventa', () => {
-    expect(fatura('2026-10-01', [])).toBeNull()
+    expect(faturaDoMes(dados('2026-10-01', []))).toBeNull()
+  })
+})
+
+describe('minhaFaturaDoMes', () => {
+  const naConta = { minha: 300, cheio: 400 }
+
+  it('recém-fechada, com os lançamentos ligados, em parte ou nenhum: a minha parte é a mesma', () => {
+    const [a, b] = [lanc({ valor: 200, data: '2026-11-20' }), lanc({ valor: 200, data: '2026-11-21' })]
+    const ligado = (l: LancamentoComParcela) => ({ ...l, fatura_id: 'b1' })
+    for (const ls of [[a, b], [ligado(a), b], [ligado(a), ligado(b)]]) {
+      expect(minhaFaturaDoMes(dados('2026-11-01', ls, [novembro]), naConta)).toMatchObject({ minha: 300, fatura: { total: 999.9 } })
+    }
+  })
+
+  it('fechou e o banco ainda não mandou a fatura: mostra a minha parte, com as datas do ciclo que passou', () => {
+    expect(minhaFaturaDoMes(dados('2026-11-01', []), naConta)).toEqual({
+      minha: 300,
+      fatura: { estado: 'fechada', total: null, projecao: null, fechamento: '2026-12-04', vencimento: '2026-12-11' },
+    })
+  })
+
+  it('sem os lançamentos lidos, não diz que a minha parte é zero', () => {
+    const antiga = { pluggy_bill_id: 'b0', vencimento: '2026-08-11', fechamento: '2026-08-04', total: 500 }
+    expect(minhaFaturaDoMes(dados('2026-07-01', [], [antiga]), undefined)).toMatchObject({ minha: null, fatura: { total: 500 } })
+    // Lida, e toda de outra pessoa ou ignorada: aí é zero mesmo.
+    expect(minhaFaturaDoMes(dados('2026-07-01', [lanc({ valor: 500, fatura_id: 'b0' })], [antiga]), undefined)).toMatchObject({ minha: 0 })
+  })
+
+  it('à frente, conta também a parcela que o banco não listou', () => {
+    const itens = [lanc({ valor: 100, parcela_numero: 2, parcelas_total: 3 })]
+    expect(minhaFaturaDoMes(dados('2027-01-01', itens), naConta)).toMatchObject({ minha: 300, fatura: { estado: 'futura', total: 400 } })
+    expect(minhaFaturaDoMes(dados('2027-01-01', []), naConta)).toMatchObject({ minha: 300, fatura: { estado: 'futura', total: 400, vencimento: '2027-02-11' } })
+  })
+
+  it('cartão sem nada no mês não aparece', () => {
+    expect(minhaFaturaDoMes(dados('2027-05-01', []), undefined)).toBeNull()
   })
 })
 

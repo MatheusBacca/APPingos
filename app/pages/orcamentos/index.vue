@@ -19,7 +19,7 @@ import { formatarMes, primeiroDoMes, somarMeses } from '@/lib/datas'
 import { dataPrevistaDoSalario } from '@/lib/salario'
 import { diaDaPrevista, marcasDaConta, marcasDasFaturas } from '~/lib/calendario-do-mes'
 import type { MarcaDoDia } from '~/lib/calendario-do-mes'
-import { faturaDoMes } from '~/lib/cartoes'
+import { minhaFaturaDoMes } from '~/lib/cartoes'
 import { criarConta, fatiasDaConta, parcelaPrevista, seloDoMes, SELO_ROTULO, sobraDoMes } from '~/lib/conta-do-mes'
 import { mesNaUrl } from '~/lib/painel-orcamentos'
 import { CLASSE_BARRA, CLASSE_BARRA_SEM_CATEGORIA } from '~/types/orcamento'
@@ -35,7 +35,6 @@ import { useMembros } from '~/composables/useMembros'
 import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
 import { useCategorias } from '~/composables/useOrcamento'
 import { useProjecoesDoMes } from '~/composables/useProjecoesDoMes'
-import { useUsuarioId } from '~/composables/useUsuarioId'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { useSpaceStore } from '~/stores/space'
 
@@ -45,7 +44,6 @@ definePageMeta({ larguraAmpla: true })
 useHead({ title: 'Orçamentos · APPingos' })
 
 const { dinheiro } = useValoresOcultos()
-const usuarioId = useUsuarioId()
 
 /*
  * O mês é o do módulo inteiro (`useMesDeOrcamentos`): o detalhe abre no mês do
@@ -78,6 +76,7 @@ const {
   meusAportes,
 } = useProjecoesDoMes(competencia)
 const { contaMinha, contaDoCasal, meuGasto, gastoDoCasal, espacoDoCasal, corrente, hoje } = conta
+const { data: cartoes, isPending: carregandoCartoes, isError: erroNosCartoes } = useCartoes()
 
 // ---- A visão -------------------------------------------------------------------
 
@@ -113,17 +112,23 @@ const projecao = computed(() => mes.value.projecao + simuladoNoMes.value)
 const regua = computed(() => (ehCasal.value ? reguaDoCasal.value : minhaRegua.value))
 
 const carregando = computed(() =>
-  conta.carregando.value || carregandoPlanos.value || rendaAtual.isPending.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
+  conta.carregando.value || carregandoCartoes.value || carregandoPlanos.value || rendaAtual.isPending.value || (!!espacoDoCasal.value && carregandoContribuicoes.value))
 
 /** O selo da outra visão, numa linha: ninguém precisa trocar para saber se está tudo bem lá. */
 const outraVisao = computed(() => {
   if (!espacoDoCasal.value || !gastoDoCasal.value) return null
   return ehCasal.value
-    ? { nome: 'Meu mês', selo: meuSelo.value, projecao: meuGasto.value.projecao, ir: 'meu' as const }
+    ? { nome: 'Meu total do mês', selo: meuSelo.value, projecao: meuGasto.value.projecao, ir: 'meu' as const }
     : { nome: espacoDoCasal.value.nome, selo: seloDoCasal.value, projecao: gastoDoCasal.value.projecao, ir: 'casal' as const }
 })
 
 const selo = computed(() => seloDoMes(projecao.value, regua.value.valor))
+
+/** O que espera destino dentro do número do topo: o da fatura ou, sem ela, o do mês. */
+const naCaixa = computed(() => {
+  const de = (comFatura.value && mes.value.fatura) || mes.value
+  return { valor: de.naCaixa, quantos: de.quantosNaCaixa }
+})
 
 const sobra = computed(() => {
   const fechado = mes.value.situacao === 'fechado'
@@ -139,30 +144,36 @@ const sobra = computed(() => {
     rotulo: fechado ? 'Sobrou do salário' : 'Deve sobrar do salário',
     valor: sobraDoMes(salario.value, projecao.value, meusAportes.value),
     detalhe: salario.value
-      ? `de ${dinheiro(salario.value)}${meusAportes.value > 0 ? `, com ${dinheiro(meusAportes.value)} guardados` : ''}`
+      ? `de ${dinheiro(salario.value)}${comFatura.value ? ', tirando a fatura e o que é fora do cartão' : ''}${meusAportes.value > 0 ? `, com ${dinheiro(meusAportes.value)} guardados` : ''}`
       : erroNasReguas.value ? 'não deu para carregar agora' : 'cadastre o salário no Planejamento',
   }
 })
 
 // ---- Faturas ---------------------------------------------------------------------
 
-const { data: cartoes, isPending: carregandoCartoes, isError: erroNosCartoes } = useCartoes()
-
 const nomeDoCartao = (c: { apelido: string | null, banco: string, nome: string }) => c.apelido || c.banco || c.nome
 
 const faturas = computed(() => (cartoes.value?.resumos ?? []).flatMap((r) => {
-  const fatura = faturaDoMes({
+  const daqui = minhaFaturaDoMes({
     competencia: competencia.value,
     contaId: r.cartao.id,
     ciclo: r.ciclo,
     fechadas: r.faturas,
     lancamentos: cartoes.value?.lancamentos ?? [],
-    completoDesde: cartoes.value?.completoDesde,
-    eu: usuarioId.value,
     hoje,
-  })
-  return fatura ? [{ id: r.cartao.id, nome: nomeDoCartao(r.cartao), banco: r.cartao.banco, fatura }] : []
-}).sort((a, b) => b.fatura.total - a.fatura.total))
+  }, mes.value.fatura?.porCartao.get(r.cartao.id))
+  return daqui ? [{ id: r.cartao.id, nome: nomeDoCartao(r.cartao), banco: r.cartao.banco, ...daqui }] : []
+}).sort((a, b) => (b.minha ?? 0) - (a.minha ?? 0) || (b.fatura.total ?? 0) - (a.fatura.total ?? 0)))
+
+/** "Meu mês" mostra a fatura no topo; sem cartão nenhum não há fatura, e vale o gasto do mês. */
+const comFatura = computed(() => !ehCasal.value
+  && (!!cartoes.value?.resumos.length || conta.dados.value.itens.some(i => i.cartaoId)))
+const faturaNoTopo = computed(() => (comFatura.value
+  ? {
+      fechaEm: faturas.value.filter(f => f.fatura.estado === 'aberta').map(f => f.fatura.fechamento ?? '').sort().at(-1) ?? null,
+      vencimentos: [...new Set(faturas.value.flatMap(f => f.fatura.vencimento ?? []))].sort(),
+    }
+  : null))
 
 // ---- Calendário --------------------------------------------------------------------
 
@@ -342,7 +353,7 @@ const comoFunciona = ref(false)
     </template>
 
     <template v-else>
-      <ResumoDoMes :conta="mes" :selo="selo" :regua="regua" :simulando="simuladoNoMes" :sobra="sobra">
+      <ResumoDoMes :conta="mes" :selo="selo" :regua="regua" :simulando="simuladoNoMes" :sobra="sobra" :fatura="faturaNoTopo">
         <template #regua>
           <p v-if="!erroNasReguas && !ehCasal && regua.origem !== 'plano'" class="text-xs text-muted-foreground">
             Sem planejamento ativo.
@@ -353,9 +364,9 @@ const comoFunciona = ref(false)
             Sem contribuições combinadas.
             <NuxtLink to="/orcamentos/planejamento" class="text-primary underline-offset-2 hover:underline">Combinar</NuxtLink>
           </p>
-          <p v-if="mes.naCaixa" class="text-xs text-muted-foreground">
-            Inclui {{ dinheiro(mes.naCaixa) }} de {{ mes.quantosNaCaixa === 1 ? '1 lançamento' : `${mes.quantosNaCaixa} lançamentos` }} sem destino na
-            <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink>.
+          <p v-if="naCaixa.valor" class="text-xs text-muted-foreground" data-testid="na-caixa">
+            Inclui {{ dinheiro(naCaixa.valor) }} de {{ naCaixa.quantos === 1 ? '1 lançamento' : `${naCaixa.quantos} lançamentos` }} sem destino na
+            <NuxtLink :to="comMes('/orcamentos/open-finance/caixa')" class="text-primary underline-offset-2 hover:underline">caixa de entrada</NuxtLink><template v-if="comFatura">, 100% seus até você classificar</template>.
           </p>
         </template>
       </ResumoDoMes>
@@ -372,7 +383,7 @@ const comoFunciona = ref(false)
         <div class="@container min-w-0 space-y-4">
           <!-- Um cartão só: em cima se escolhe o mês, embaixo estão os dias dele. -->
           <section class="rounded-lg border bg-card p-4" aria-label="Mês a mês e calendário" data-testid="meses-e-dias">
-            <MesAMes :meses="meses" :simulando="simulando" :regua="regua.valor" :selecionado="competencia" :aberto="mes" @selecionar="competencia = $event" />
+            <MesAMes :meses="meses" :simulando="simulando" :regua="regua.valor" :selecionado="competencia" :aberto="mes" :com-fatura="comFatura" @selecionar="competencia = $event" />
             <CalendarioDoMes class="mt-3 border-t pt-3" :conta="mes" :marcas="marcas" @nao-eh-fixa="naoEhFixa" />
           </section>
         </div>
@@ -381,6 +392,7 @@ const comoFunciona = ref(false)
             v-if="!ehCasal"
             :competencia="competencia"
             :faturas="faturas"
+            :minha="mes.fatura?.gasto ?? 0"
             :carregando="carregandoCartoes"
             :erro="erroNosCartoes"
             :tem-cartao="!!cartoes?.resumos.length"

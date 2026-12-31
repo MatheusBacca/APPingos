@@ -135,6 +135,7 @@
   */
   --serie-gasto: #257de0;
   --serie-parcela: #f47230;
+  --serie-fora: #8b5cf6;
   --serie-prevista: #00b894;
   --serie-salario: #f2a600;
   --serie-estimativa: #aab4bf;
@@ -223,6 +224,7 @@
 
   --serie-gasto: #338ced;
   --serie-parcela: #e76624;
+  --serie-fora: #9a75f0;
   --serie-prevista: #00a888;
   --serie-salario: #d28e05;
   --serie-estimativa: #66707b;

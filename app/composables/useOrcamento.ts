@@ -2,6 +2,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/vue
 import type { MaybeRefOrGetter } from 'vue'
 import { partesDaData, somarMeses, ultimoDiaDoMes } from '@/lib/datas'
 import { parteDe } from '~/types/orcamento'
+import { COBRANCAS_DA_COMPRA } from '~/lib/conta-do-mes'
+import type { CobrancaDaCompra } from '~/lib/conta-do-mes'
 import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import type { CorCategoria, Database } from '~/types/database.types'
 import type { Json } from '~/types/database.generated'
@@ -152,7 +154,7 @@ export interface ParcelaLida {
   competencia: string
   numero: number
   valor: number
-  compra: Pick<CompraDoMes, 'id' | 'space_id' | 'descricao' | 'data_compra' | 'parcelas' | 'participantes' | 'categoria' | 'aplicacao'>
+  compra: Pick<CompraDoMes, 'id' | 'space_id' | 'descricao' | 'data_compra' | 'parcelas' | 'participantes' | 'categoria' | 'aplicacao'> & { cobrancas?: CobrancaDaCompra[] }
 }
 
 /** O teto de linhas por resposta do PostgREST. */
@@ -196,7 +198,7 @@ export async function buscarParcelas(
   const ids = [...new Set(parcelas.map(p => p.compra_id))]
   const lotes = Array.from({ length: Math.ceil(ids.length / IDS_POR_VEZ) }, (_, i) =>
     ids.slice(i * IDS_POR_VEZ, (i + 1) * IDS_POR_VEZ))
-  const respostas = await Promise.all(lotes.map(lote => supabase.from('compra').select(SELECT_COMPRA).in('id', lote)))
+  const respostas = await Promise.all(lotes.map(lote => supabase.from('compra').select(`${SELECT_COMPRA}, ${COBRANCAS_DA_COMPRA}`).in('id', lote)))
 
   const compras = new Map<string, ParcelaLida['compra']>()
   for (const { data, error } of respostas) {

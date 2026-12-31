@@ -89,6 +89,10 @@ export interface ItemDaConta {
   aplicacao?: boolean
   /** É uma cobrança desta conta de todo mês (`compra_recorrente`). */
   recorrenteId?: string
+  /** O meu cartão em que ela caiu. Ausente: Pix, transferência, conta, ou foi outra pessoa que pagou. */
+  cartaoId?: string
+  /** Com que nome a cobrança veio no meu extrato, quando a compra foi salva com outro. */
+  nomeNoBanco?: string
 }
 
 /** "NETFLIX.COM 08/12" e "Netflix com" são a mesma conta. */
@@ -103,6 +107,25 @@ export function assinaturaDe(texto: string): string {
     .trim()
 }
 
+/** O lançamento do MEU extrato que virou a compra: diz o cartão e o nome que o banco deu. */
+export interface CobrancaDaCompra {
+  conta_id: string
+  data: string
+  descricao: string
+  estabelecimento_nome?: string | null
+  contraparte_nome?: string | null
+  parcela_numero: number | null
+  conta: { tipo: string } | null
+}
+
+/** Como as duas pontas as leem, junto da compra. Com a RLS vêm só as minhas; sem ela, filtre pela pessoa. */
+export const COBRANCAS_DA_COMPRA
+  = 'cobrancas:transacao_bancaria!transacao_bancaria_compra_id_fkey(conta_id, data, descricao, estabelecimento_nome, contraparte_nome, parcela_numero, conta:conta_bancaria(tipo))'
+
+/** O nome que serve para achar a repetição de um lançamento do banco. */
+const assinaturaNoBanco = (t: Pick<CobrancaDaCompra, 'descricao' | 'estabelecimento_nome' | 'contraparte_nome'>) =>
+  assinaturaDe(t.estabelecimento_nome || t.contraparte_nome || t.descricao)
+
 export interface CompraParaConta {
   id: string
   space_id: string
@@ -114,6 +137,7 @@ export interface CompraParaConta {
   /** No banco foi aplicação ou resgate: quem marca é o banco de dados (ver `ehAplicacao`). */
   aplicacao?: boolean
   recorrente_id?: string | null
+  cobrancas?: ReadonlyArray<CobrancaDaCompra> | null
 }
 
 export interface ParcelaParaConta {
@@ -142,6 +166,19 @@ export function ehAplicacao(compra: Pick<CompraParaConta, 'space_id' | 'aplicaca
 }
 
 /**
+ * A cobrança de uma parcela: a dela ou, enquanto o banco não a listou, a mais recente
+ * da mesma compra — a parcela que vem cai no cartão das que já vieram.
+ */
+function cobrancaDaParcela(compra: CompraParaConta, numero: number): CobrancaDaCompra | null {
+  const cobrancas = [...compra.cobrancas ?? []].sort((a, b) =>
+    Number(b.conta?.tipo === 'cartao') - Number(a.conta?.tipo === 'cartao')
+    || Number(b.parcela_numero === numero) - Number(a.parcela_numero === numero)
+    || (b.parcela_numero ?? 0) - (a.parcela_numero ?? 0)
+    || b.data.localeCompare(a.data))
+  return cobrancas[0] ?? null
+}
+
+/**
  * Uma parcela de uma compra lançada. No espaço pessoal, é inteira de quem olha —
  * menos a aplicação, que não pesa nada: sem parte minha, ela sai do mês, do ritmo e
  * das contas fixas.
@@ -155,6 +192,9 @@ export function itemDaCompra(
   const valor = Number(parcela.valor)
   const pessoal = !!espacoPessoalId && compra.space_id === espacoPessoalId
   const aplicacao = ehAplicacao(compra, espacoPessoalId)
+  const assinatura = assinaturaDe(compra.descricao)
+  const cobranca = cobrancaDaParcela(compra, parcela.numero)
+  const nomeNoBanco = cobranca ? assinaturaNoBanco(cobranca) : ''
   return {
     chave: `${compra.id}:${parcela.numero}`,
     origem: 'compra',
@@ -169,9 +209,11 @@ export function itemDaCompra(
     competencia: parcela.competencia,
     numero: parcela.numero,
     parcelas: compra.parcelas,
-    assinatura: assinaturaDe(compra.descricao),
+    assinatura,
     ...(aplicacao ? { aplicacao } : {}),
     ...(compra.recorrente_id ? { recorrenteId: compra.recorrente_id } : {}),
+    ...(cobranca?.conta?.tipo === 'cartao' ? { cartaoId: cobranca.conta_id } : {}),
+    ...(nomeNoBanco && nomeNoBanco !== assinatura ? { nomeNoBanco } : {}),
   }
 }
 
@@ -191,6 +233,7 @@ export interface TransacaoParaConta {
   estabelecimento_nome?: string | null
   contraparte_nome?: string | null
   pendente?: boolean
+  conta_id: string
   conta: { tipo: string } | null
 }
 
@@ -244,8 +287,9 @@ export function itensDaCaixaNaConta(transacoes: ReadonlyArray<TransacaoParaConta
       competencia: t.competencia,
       numero: t.parcela_numero ?? 1,
       parcelas: Math.max(t.parcelas_total ?? 1, 1),
-      assinatura: assinaturaDe(t.estabelecimento_nome || t.contraparte_nome || t.descricao),
+      assinatura: assinaturaNoBanco(t),
       pendente: !!t.pendente,
+      ...(t.conta?.tipo === 'cartao' ? { cartaoId: t.conta_id } : {}),
     }
     itens.push(item)
     if (item.parcelas > 1 && t.chave_compra && valor > 0) {
@@ -273,9 +317,10 @@ export interface ItemNaVisao extends ItemDaConta {
 
 export function itensNaVisao(itens: ReadonlyArray<ItemDaConta>, visao: Visao): ItemNaVisao[] {
   if (visao.tipo === 'casal') {
+    // Sem o que vem do extrato: só o dono o lê, e o número do casal seria um para cada.
     return itens
       .filter(i => i.origem === 'compra' && i.spaceId === visao.spaceId)
-      .map(i => ({ ...i, peso: i.valor }))
+      .map(({ cartaoId: _, nomeNoBanco: __, ...i }) => ({ ...i, peso: i.valor }))
   }
   return itens.filter(i => i.minhaParte !== 0).map(i => ({ ...i, peso: i.minhaParte }))
 }
@@ -305,6 +350,8 @@ export interface ContaFixa {
   recorrenteId?: string
   /** O último mês que ela já cobriu. */
   veioAte?: string
+  /** O cartão em que ela veio da última vez. */
+  cartaoId?: string
 }
 
 /** O que a pessoa ensinou a esperar (`compra_recorrente`), do ponto de vista de quem olha. */
@@ -378,6 +425,7 @@ export function contasFixas(
       minhaFracao: ultimo.minhaParte / ultimo.valor,
       dia,
       ajustada: false,
+      cartaoId: ultimo.cartaoId,
     })
   }
 
@@ -400,6 +448,7 @@ export function contasFixas(
       minhaFracao: detectada?.minhaFracao ?? (referencia ? referencia.minhaParte / referencia.valor : 1),
       dia: a.dia ?? detectada?.dia ?? (referencia ? partes(referencia.data).dia : 1),
       ajustada: true,
+      cartaoId: detectada ? detectada.cartaoId : referencia?.cartaoId,
     })
   }
 
@@ -410,6 +459,7 @@ export function contasFixas(
   for (const r of recorrentes) fixas.delete(chaveDe(r.spaceId, r.assinatura))
   for (const r of recorrentes) {
     if (r.cancelada) continue
+    const ultima = itens.filter(i => i.recorrenteId === r.id).sort((a, b) => a.data.localeCompare(b.data)).at(-1)
     fixas.set(`recorrente|${r.id}`, {
       spaceId: r.spaceId,
       assinatura: r.assinatura,
@@ -420,6 +470,7 @@ export function contasFixas(
       ajustada: false,
       recorrenteId: r.id,
       veioAte: r.veioAte,
+      cartaoId: ultima?.cartaoId,
     })
   }
 
@@ -427,7 +478,19 @@ export function contasFixas(
 }
 
 /**
- * As contas fixas que ainda não vieram naquele mês. Vieram pelo nome; ou, para o que
+ * A compra salva com outro nome cuja cobrança é desta conta fixa: o mesmo nome no banco,
+ * em valor e dia próximos (a mesma folga de `contasFixas`). A que já é de uma conta de
+ * todo mês não paga outra, ainda que as duas venham da mesma loja.
+ */
+function ehCobrancaDe(i: ItemDaConta, f: ContaFixa): boolean {
+  return i.nomeNoBanco === f.assinatura && !f.recorrenteId && !i.recorrenteId && i.parcelas === 1
+    && Math.abs(i.valor - f.valor) <= f.valor * 0.35
+    && distanciaDeDias(partes(i.data).dia, f.dia) <= 6
+}
+
+/**
+ * As contas fixas que ainda não vieram naquele mês. Vieram pelo nome; pelo nome que o
+ * banco deu à cobrança, se a compra foi salva com outro (`ehCobrancaDe`); ou, para o que
  * ainda está na caixa com o nome que o banco deu ("VIVO SP" para a "Internet" de
  * sempre), pelo valor quase igual em dia próximo — senão contariam duas vezes. Cada
  * lançamento paga uma só: a Netflix que veio não faz sumir o Spotify do mesmo preço.
@@ -449,7 +512,7 @@ function fixasQueNaoVieram(fixas: ReadonlyArray<ContaFixa>, doMes: ReadonlyArray
   return fixas.filter((f) => {
     if (f.recorrenteId) return !vieram.has(f.recorrenteId)
     if (doMes.some(i => i.assinatura === f.assinatura)) return false
-    const veio = semNome.find(i => !usados.has(i.chave)
+    const veio = doMes.find(i => !usados.has(i.chave) && !nomes.has(i.assinatura) && ehCobrancaDe(i, f)) ?? semNome.find(i => !usados.has(i.chave)
       && Math.abs(i.valor - f.valor) <= f.valor * 0.05
       && distanciaDeDias(partes(i.data).dia, f.dia) <= 5)
     if (veio) usados.add(veio.chave)
@@ -512,6 +575,27 @@ export interface PrevistaNoMes extends CompraPrevista {
   peso: number
 }
 
+/**
+ * O que do meu mês está nos meus cartões: a minha parte nas faturas. O resto do mês é
+ * `foraDoCartao`, e os dois somam sempre o gasto — é a mesma lista de itens.
+ */
+export interface FaturaNaConta {
+  /** A minha parte em todas as faturas do mês. */
+  gasto: number
+  /** Por cartão: a minha parte e o valor cheio do que já se conhece dela. */
+  porCartao: Map<string, { minha: number, cheio: number }>
+  parcelas: number
+  naCaixa: number
+  quantosNaCaixa: number
+  totalFixas: number
+  /** Do dia a dia que falta, a parte que costuma ir no cartão. */
+  estimativa: number
+  /** Como a minha parte deve fechar. */
+  projecao: number
+  /** Pix, transferência, conta e o que outra pessoa pagou por mim. */
+  foraDoCartao: number
+}
+
 export interface ContaDoMes {
   competencia: string
   situacao: SituacaoDoMes
@@ -531,6 +615,8 @@ export interface ContaDoMes {
   estimativa: number
   /** Como o mês deve fechar (num mês fechado, como fechou). */
   projecao: number
+  /** `null` na visão do casal: fatura é da pessoa, e os dois têm de ver o mesmo. */
+  fatura: FaturaNaConta | null
 }
 
 const JANELA_DO_RITMO = 90
@@ -571,13 +657,17 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
   /** O dia a dia: nem conta fixa, nem parcela que vem de trás, nem compra planejada. */
   const variavel = (i: ItemNaVisao) =>
     i.numero === 1 && !i.recorrenteId && !assinaturasFixas.has(`${i.spaceId ?? ''}|${i.assinatura}`)
-    && !ehEnsinadaSemMarca(i) && !dados.foraDoRitmo?.has(i.id)
+    && !ehEnsinadaSemMarca(i) && !dados.foraDoRitmo?.has(i.id) && !fixas.some(f => ehCobrancaDe(i, f))
 
   const inicioDaJanela = maisDias(hoje, -JANELA_DO_RITMO)
   const naJanela = itens.filter(i => variavel(i) && i.data >= inicioDaJanela && i.data < hoje)
   const primeiroDia = naJanela.reduce((m, i) => (i.data < m ? i.data : m), hoje)
-  const ritmoDiario = Math.max(0, naJanela.reduce((s, i) => s + i.peso, 0))
-    / Math.max(diasEntre(primeiroDia, hoje), MINIMO_DE_DIAS)
+  const pesoNaJanela = naJanela.reduce((s, i) => s + i.peso, 0)
+  const ritmoDiario = Math.max(0, pesoNaJanela) / Math.max(diasEntre(primeiroDia, hoje), MINIMO_DE_DIAS)
+  /** Quanto do dia a dia vai no cartão, de 0 a 1. */
+  const fracaoNoCartao = pesoNaJanela > 0
+    ? Math.min(1, Math.max(0, naJanela.filter(i => i.cartaoId).reduce((s, i) => s + i.peso, 0) / pesoNaJanela))
+    : 0
 
   /** A tela pede o mesmo mês várias vezes (o gráfico, a simulação, a régua). */
   const prontos = new Map<string, ContaDoMes>()
@@ -620,6 +710,35 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
     const totalFixas = centavos(soma(fixasQueFaltam))
     const totalPrevistas = centavos(soma(previstasDoMes))
     estimativa = centavos(estimativa)
+
+    function faturaNaConta(): FaturaNaConta {
+      const noCartao = doMes.filter(i => i.cartaoId)
+      const porCartao = new Map<string, { minha: number, cheio: number }>()
+      // O cheio vem da lista toda: a compra do meu cartão que é só de outra pessoa também é cobrada nele.
+      for (const i of dados.itens) {
+        if (!i.cartaoId || i.competencia !== competencia) continue
+        const c = porCartao.get(i.cartaoId) ?? { minha: 0, cheio: 0 }
+        porCartao.set(i.cartaoId, { minha: c.minha + i.minhaParte, cheio: c.cheio + i.valor })
+      }
+      for (const [id, c] of porCartao) porCartao.set(id, { minha: centavos(c.minha), cheio: centavos(c.cheio) })
+      // Soma os cartões já arredondados: a lista da tela tem de dar o total dela.
+      const daFatura = centavos([...porCartao.values()].reduce((s, c) => s + c.minha, 0))
+      const fixasNoCartao = centavos(soma(fixasQueFaltam.filter(f => f.cartaoId)))
+      const estimativaNoCartao = centavos(estimativa * fracaoNoCartao)
+      return {
+        gasto: daFatura,
+        porCartao,
+        parcelas: centavos(soma(noCartao.filter(i => i.parcelas > 1))),
+        naCaixa: centavos(soma(noCartao.filter(i => i.origem === 'caixa'))),
+        quantosNaCaixa: noCartao.filter(i => i.origem === 'caixa').length,
+        totalFixas: fixasNoCartao,
+        estimativa: estimativaNoCartao,
+        // A compra prevista não diz como será paga; conta no cartão, que é onde a tela a simula.
+        projecao: centavos(daFatura + fixasNoCartao + totalPrevistas + estimativaNoCartao),
+        foraDoCartao: centavos(gasto - daFatura),
+      }
+    }
+
     return {
       competencia,
       situacao,
@@ -634,6 +753,7 @@ export function criarConta(dados: DadosDaConta, visao: Visao) {
       totalPrevistas,
       estimativa,
       projecao: centavos(gasto + totalFixas + totalPrevistas + estimativa),
+      fatura: visao.tipo === 'meu' ? faturaNaConta() : null,
     }
   }
 

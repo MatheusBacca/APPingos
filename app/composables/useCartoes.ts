@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { hojeIso, primeiroDoMes, somarDias } from '@/lib/datas'
 import { cicloAtual, distribuicao, faturaPorDestino, fechamentoPelasFaturas, limiteDoCartao, totalDoCiclo, usoDoLimite } from '~/lib/cartoes'
-import type { Ciclo, DadosDoCartao, FinalDoCartao, LancamentoComParte, ParteDaFatura, UsoDoLimite } from '~/lib/cartoes'
+import type { Ciclo, DadosDoCartao, FinalDoCartao, LancamentoComParcela, ParteDaFatura, UsoDoLimite } from '~/lib/cartoes'
 import type { Database } from '~/types/database.types'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { nomeDoBanco } from '~/lib/instituicoes'
@@ -181,8 +181,6 @@ export function useCartoes() {
         resumos,
         /** Os lançamentos dos cartões, para a fatura de outro mês (`faturaDoMes`). */
         lancamentos: linhas,
-        /** A primeira competência com os lançamentos todos: antes dela não se sabe a minha parte. */
-        completoDesde: primeiroDoMes(desde),
         total: resumos.reduce((s, r) => s + r.faturaAberta, 0),
         limiteTotal: resumos.reduce((s, r) => s + (limiteDoCartao(r.cartao) ?? 0), 0),
         fatias: distribuicao(resumos.map(r => ({ id: r.cartao.id, valor: r.faturaAberta }))),
@@ -191,7 +189,7 @@ export function useCartoes() {
   })
 }
 
-type LancamentoLido = LancamentoComParte & { cartao_final: string | null, fatura_prevista: string | null }
+type LancamentoLido = LancamentoComParcela & { cartao_final: string | null, fatura_prevista: string | null }
 
 /** O teto de linhas por resposta do PostgREST. */
 const PAGINA_DO_BANCO = 1000
@@ -209,9 +207,8 @@ async function lerLancamentos(supabase: ReturnType<typeof useSupabaseClient<Data
       .from('transacao_bancaria')
       .select(`
         conta_id, valor, sentido, data, motivo_exclusao, fatura_id, parcela_numero, parcelas_total,
-        cartao_final, fatura_prevista, destino,
-        conta:conta_bancaria!inner(tipo),
-        compra:compra(participantes:compra_participante(user_id, peso))
+        cartao_final, fatura_prevista,
+        conta:conta_bancaria!inner(tipo)
       `)
       .eq('conta.tipo', 'cartao')
       .or(`data.gte.${desde},fatura_id.is.null,competencia.gte.${primeiroDoMes(desde)}`)
