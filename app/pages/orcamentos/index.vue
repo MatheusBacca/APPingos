@@ -132,15 +132,15 @@ const sobra = computed(() => {
     return {
       rotulo: fechado ? 'Sobrou das contribuições' : 'Deve sobrar das contribuições',
       valor: sobraDoMes(total, projecao.value, 0),
-      detalhe: erroNasReguas.value ? 'não deu para carregar agora' : total ? `de ${dinheiro(total)} combinados` : 'combinem no Planejamento quanto cada um põe',
+      detalhe: total ? `de ${dinheiro(total)} combinados` : erroNasReguas.value ? 'não deu para carregar agora' : 'combinem no Planejamento quanto cada um põe',
     }
   }
   return {
     rotulo: fechado ? 'Sobrou do salário' : 'Deve sobrar do salário',
     valor: sobraDoMes(salario.value, projecao.value, meusAportes.value),
-    detalhe: erroNasReguas.value ? 'não deu para carregar agora' : salario.value
+    detalhe: salario.value
       ? `de ${dinheiro(salario.value)}${meusAportes.value > 0 ? `, com ${dinheiro(meusAportes.value)} guardados` : ''}`
-      : 'cadastre o salário no Planejamento',
+      : erroNasReguas.value ? 'não deu para carregar agora' : 'cadastre o salário no Planejamento',
   }
 })
 
