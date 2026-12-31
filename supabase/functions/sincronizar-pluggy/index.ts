@@ -483,7 +483,8 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
     const { de: deDaConexao, ate } = janelaDeSincronizacao(releitura ? null : conexao.sincronizado_em, hoje)
 
     /*
-      As pendentes de cada conta, ainda sem destino (pendente não se classifica).
+      As pendentes de cada conta: as sem destino e as que a pessoa já confirmou como
+      compra (sem reler, a compra nunca saberia que o banco a lançou).
       A janela da conta recua até a mais antiga delas, para a releitura trazer a
       versão lançada ou limpar a fantasma (ver `janelaComPendentes`). Das mais
       antigas para as mais novas: se o limite de linhas do PostgREST cortar, corta
@@ -494,7 +495,7 @@ async function sincronizarConexao(supabase: SupabaseClient, apiKey: string, cone
       .select('conta_id, data')
       .eq('conexao_id', conexao.id)
       .eq('pendente', true)
-      .is('destino', null)
+      .or('destino.is.null,destino.eq.compra')
       .order('data', { ascending: true })
     if (erroPendentes) throw new Error(erroPendentes.message)
     const pendentesDaConta = new Map<string, string[]>()

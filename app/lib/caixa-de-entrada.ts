@@ -78,7 +78,7 @@ export interface ItemDaCaixa {
   /** A compra que o item vira — com o recuo da competência, se for parcela. */
   plano: PlanoDaCompra
   sentido: Sentido
-  /** Todas pendentes: espera o banco lançar antes de deixar classificar. */
+  /** Todas pendentes: só dá para confirmar como compra; o resto espera o banco lançar. */
   pendente: boolean
   /** A data mais recente do item — é por ela que a caixa ordena. */
   data: string
@@ -158,6 +158,20 @@ export function itensDaCaixa(transacoes: TransacaoDaCaixa[]): ItemDaCaixa[] {
       return item(original.id, [original], planoDaCompra(t))
     }),
   ].sort((a, b) => b.data.localeCompare(a.data))
+}
+
+/**
+ * Para onde vai a compra pendente que a pessoa confirma antes de o banco lançar: o
+ * destino do cartão que a fez (o final, ou a conta quando ele a segue). Sem destino
+ * definido, é dela. O diálogo ainda deixa conferir, e a tela oferece os dois.
+ */
+export function modoDaPendente(
+  item: Pick<ItemDaCaixa, 'principal'>,
+  conta: { destino?: string, cartoes?: ReadonlyArray<{ final: string, destino: string }> | null } | null,
+): 'casal' | 'pessoal' {
+  const doFinal = conta?.cartoes?.find(c => c.final === item.principal.cartao_final)?.destino
+  const destino = doFinal && doFinal !== 'herdar' ? doFinal : conta?.destino
+  return destino === 'casal' ? 'casal' : 'pessoal'
 }
 
 // ---------------------------------------------------------------------------
