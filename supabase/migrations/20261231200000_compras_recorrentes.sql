@@ -97,13 +97,32 @@ create trigger compra_proteger_marcas
   before insert or update on public.compra
   for each row execute function public.proteger_marcas_da_compra();
 
+/*
+  Uma cobrança por mês: a vaga está livre se nenhuma outra compra dela fica a menos de
+  20 dias. É o que separa duas assinaturas da mesma loja, e a assinatura de um pedido
+  avulso.
+*/
+create function public.vaga_da_recorrente(p_recorrente uuid, p_data date, p_compra uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not exists (
+    select 1 from public.compra k
+    where k.recorrente_id = p_recorrente and k.id is distinct from p_compra and abs(k.data_compra - p_data) < 20
+  );
+$$;
+
 -- ---- Ensinar -----------------------------------------------------------------
 
 /*
   A partir de uma cobrança que já é compra: gaveta, divisão, categoria e valor saem
   dela. Repetir com outra cobrança da mesma chave atualiza tudo — é assim que se muda
   a divisão ou se aceita um preço novo. É outra assinatura da mesma loja se o valor não
-  é da mesma ordem (metade ao dobro) ou se as duas vieram no mesmo mês (menos de 20 dias).
+  é da mesma ordem (metade ao dobro) ou se a daquele mês já é outra compra
+  (`vaga_da_recorrente`).
 
   `p_anteriores`: as cobranças dela que já eram compra, para a previsão não as contar
   como gasto do dia a dia. Só as da própria pessoa, uma por mês, a de valor mais próximo:
@@ -148,13 +167,13 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text || trim(p_chave), 0));
   select * into v_existe from public.compra_recorrente x
   where x.user_id = auth.uid() and x.chave = trim(p_chave) and t.valor between x.valor / 2 and x.valor * 2
-    and (x.id = c.recorrente_id or abs(t.data - x.ultima_data) >= 20 or (t.data = x.ultima_data and t.valor = x.valor))
+    and (x.id = c.recorrente_id or public.vaga_da_recorrente(x.id, t.data, c.id))
   order by x.id is not distinct from c.recorrente_id desc, abs(x.valor - t.valor), x.id
   limit 1
   for update;
 
   -- O valor e a divisão que valem são os da mais nova: uma antiga não os faz voltar.
-  if v_existe.ultima_data > t.data then
+  if v_existe.ultima_data >= t.data + 20 then
     raise exception 'já veio uma cobrança mais nova desta conta: use a mais nova';
   end if;
 
@@ -181,8 +200,8 @@ begin
       valor              = t.valor,
       divisao            = v_divisao,
       conta_id           = t.conta_id,
-      antes_data         = case when t.data > x.ultima_data then x.ultima_data else x.antes_data end,
-      antes_competencia  = case when t.data > x.ultima_data then x.ultima_competencia else x.antes_competencia end,
+      antes_data         = case when t.data >= x.ultima_data + 20 then x.ultima_data else x.antes_data end,
+      antes_competencia  = case when t.data >= x.ultima_data + 20 then x.ultima_competencia else x.antes_competencia end,
       ultima_data        = t.data,
       ultima_competencia = c.competencia_inicial,
       vista_em           = greatest(x.vista_em, v_vista),
@@ -274,8 +293,9 @@ begin
 
     continue when abs(t.valor - r.valor) > r.valor * 0.2;
 
-    -- A que a pessoa classificou é dela, ainda que não seja a mais nova nem na mesma gaveta.
-    if t.destino = 'compra' then
+    -- A que a pessoa classificou é a daquele mês, se ele ainda não tem a sua: em qualquer
+    -- gaveta, e ainda que não seja a mais nova.
+    if t.destino = 'compra' and public.vaga_da_recorrente(r.id, t.data, t.compra_id) then
       update public.compra set recorrente_id = r.id
       where id = t.compra_id and pago_por = r.user_id and parcelas = 1 and recorrente_id is null;
     end if;
@@ -516,6 +536,7 @@ begin
 end;
 $$;
 
+revoke all on function public.vaga_da_recorrente(uuid, date, uuid) from public, anon, authenticated;
 revoke all on function public.proteger_marcas_da_compra() from public, anon, authenticated;
 revoke all on function public.tornar_recorrente(uuid, text, text, uuid[]) from public, anon;
 grant execute on function public.tornar_recorrente(uuid, text, text, uuid[]) to authenticated;

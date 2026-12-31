@@ -750,7 +750,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
           a de baixo: lado a lado, a descrição era cortada até sumir.
         -->
         <li v-for="linha in classificadas" :key="linha.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-          <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <div class="min-w-0 basis-full xl:basis-0 xl:flex-1">
             <p class="truncate">{{ linha.descricao }}</p>
             <p class="text-xs text-muted-foreground">{{ formatarDia(linha.data) }} · {{ dinheiro(Number(linha.valor)) }}</p>
           </div>

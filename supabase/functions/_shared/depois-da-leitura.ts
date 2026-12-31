@@ -87,13 +87,13 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
     for (const c of lote.data as CompraParaConta[]) compras.set(c.id, c)
   }
 
-  const itens = [
+  const itens = marcarRecorrentes([
     ...parcelas.flatMap((p) => {
       const compra = compras.get(p.compra_id)
       return compra ? [itemDaCompra(compra, p, pessoa, pessoal)] : []
     }),
-    ...marcarRecorrentes(itensDaCaixaNaConta(caixa, pessoal), caixa, recorrentes, pessoa),
-  ]
+    ...itensDaCaixaNaConta(caixa, pessoal),
+  ], caixa, recorrentes, pessoa)
   const usadas = new Set(previstas.flatMap(p => p.compra_id ?? []))
   const abertas = previstas.filter(p => p.estado === 'prevista')
   const ligacoes = ligacoesPossiveis(abertas.map(paraLigar), itens, usadas)

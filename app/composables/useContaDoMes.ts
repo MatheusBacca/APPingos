@@ -69,13 +69,10 @@ export function useContaDoMes(competencia: MaybeRefOrGetter<string>) {
 
   const recorrentes = useComprasRecorrentes()
 
-  const itens = computed<ItemDaConta[]>(() => [
+  const itens = computed<ItemDaConta[]>(() => marcarRecorrentes([
     ...lidas.value.linhas.map(l => itemDaCompra(l.compra as CompraParaConta, l, eu.value, espacoPessoalId.value)),
-    ...marcarRecorrentes(
-      itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
-      caixa.data.value ?? [], recorrentes.data.value ?? [], eu.value,
-    ),
-  ])
+    ...itensDaCaixaNaConta(caixa.data.value ?? [], espacoPessoalId.value),
+  ], caixa.data.value ?? [], recorrentes.data.value ?? [], eu.value))
 
   // ---- O que ainda não aconteceu ------------------------------------------------
 

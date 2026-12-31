@@ -80,7 +80,7 @@ export function agruparPorRecorrente<T extends Linha>(linhas: ReadonlyArray<T>, 
  * viram outra conta fixa com o nome do banco nem gasto do dia a dia. Uma por mês, a de
  * valor mais próximo, e nenhuma no mês em que ela já veio: outra compra na mesma loja é
  * gasto comum. Com preço bem diferente (mais de 20%), só perto do dia dela. Só as minhas:
- * a caixa é da pessoa.
+ * a caixa é da pessoa. `itens` leva também as compras, que dizem em que mês ela já veio.
  */
 export function marcarRecorrentes(
   itens: ReadonlyArray<ItemDaConta>,

@@ -318,4 +318,29 @@ update public.transacao_bancaria set destino = 'ignorada', classificada_em = now
 select pg_temp.checar(pg_temp.rodada('2027-03-01', jsonb_build_array(pg_temp.l('g03', 'Aca Bia', 50, '2027-03-06', '2027-03-01', false))) = 0, 'a ignorada não vira compra');
 select pg_temp.checar((select ultima_competencia = '2027-03-01' from public.compra_recorrente where chave = 'aca bia'), 'mas conta como a do mês');
 
+-- ---- A terceira revisão ----------------------------------------------------------------
+
+delete from public.compra_recorrente; delete from public.transacao_bancaria; delete from public.compra; delete from public.acerto_mes;
+select pg_temp.rodada('2026-12-01', jsonb_build_array(
+  pg_temp.l('b12', 'Aca Bia', 199.99, '2026-12-06', '2026-12-01', false), pg_temp.l('mu', 'Loja', 21.90, '2026-12-10', '2026-12-01', false),
+  pg_temp.l('nu', 'Loja', 19.90, '2026-12-12', '2026-12-01', false)));
+select pg_temp.ensinar('b12', 'Aca Bia'), pg_temp.ensinar('mu', 'Musica');
+
+-- Classificar a segunda, sincronizar, e só então ensinar.
+select public.classificar_compra(pg_temp.tx('nu'), '5aaaaaaa-0000-0000-0000-00000000000a', 'Nuvem', 19.90, '2026-12-12', '2026-12-01', 1,
+  '[{"user_id":"aaaaaaaa-0000-0000-0000-000000000001","peso":100,"informado_como":"percentual"}]');
+select pg_temp.rodada('2026-12-01', jsonb_build_array(pg_temp.l('mu', 'Loja', 21.90, '2026-12-10', '2026-12-01', false),
+  pg_temp.l('nu', 'Loja', 19.90, '2026-12-12', '2026-12-01', false), pg_temp.l('b12', 'Aca Bia', 199.99, '2026-12-06', '2026-12-01', false)));
+select pg_temp.checar((pg_temp.da('nu')).recorrente_id is null, 'a do mês já tem dono: a outra compra da loja não é marcada');
+select pg_temp.ensinar('nu', 'Nuvem', 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.checar((select count(*) = 2 from public.compra_recorrente where chave = 'loja'), 'e a segunda assinatura não apaga a primeira');
+
+-- Entrou sozinha, o banco mudou dia e valor, e a pessoa refaz a divisão pela caixa.
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('b01', 'Aca Bia', 199.99, '2027-01-06', '2027-01-01', true)));
+select pg_temp.rodada('2027-01-01', jsonb_build_array(pg_temp.l('b01', 'Aca Bia', 201.50, '2027-01-05', '2027-01-01', false)));
+select public.devolver_para_caixa(pg_temp.tx('b01'));
+select pg_temp.ensinar('b01', 'Aca Bia', 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.checar((select count(*) = 1 and max(valor) = 201.50 and max(divisao -> 0 ->> 'user_id') like 'aaaaaaaa%' and max(antes_data) = '2026-12-06'
+  from public.compra_recorrente where chave = 'aca bia'), 'refazer pela caixa corrige a conta, e não cria outra');
+
 rollback;
