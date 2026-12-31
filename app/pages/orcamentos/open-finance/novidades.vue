@@ -120,6 +120,9 @@ function parcela(l: LinhaDeNovidade): string {
       </template>
     </OrcamentosCabecalho>
 
+    <!-- Fora da condição do banco: a compra lançada à mão também encerra uma previsão, e se desfaz aqui. -->
+    <ComprasQueChegaram />
+
     <div v-if="isPending" class="space-y-3">
       <Skeleton class="h-14 w-full rounded-xl" />
       <Skeleton v-for="i in 3" :key="i" class="h-40 w-full rounded-xl" />

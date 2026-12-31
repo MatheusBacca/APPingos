@@ -144,8 +144,8 @@ export function valorDaContribuicao(
 /**
  * Uma projeção é sempre a mesma conta em duas colunas:
  *
- *   PLANEJADO  — o que o mês tem para gastar (no pessoal: salário − contribuição;
- *                no casal: o valor central);
+ *   PLANEJADO  — o que o mês tem para gastar (no pessoal: o salário; no casal: o
+ *                valor central);
  *   REALIZADO  — o que já saiu dele (gastos e aportes em metas daquela gaveta);
  *   SOBRA      — planejado − realizado. Negativa = o mês passou do plano.
  *
@@ -178,33 +178,28 @@ function projetar(planejado: number, gastos: number, aportes: number): Projecao 
 
 export interface ProjecaoPessoal extends Projecao {
   salario: number
-  /** A soma das suas contribuições, em todos os espaços compartilhados. */
-  contribuicao: number
 }
 
 /**
- * O MEU mês: salário − contribuição − gastos pessoais − aportes em metas pessoais.
+ * O MEU mês: salário − gasto do meu mês − o que guardei em metas.
+ *
+ * O gasto é o da conta única (`~/lib/conta-do-mes`): o que é só meu mais a minha
+ * PARTE REAL das compras divididas. A contribuição ao casal não é descontada — até
+ * 26/12/2026 era ela que entrava no lugar da parte real, e o Planejamento
+ * discordava de Chico Moedas sempre que as duas não eram iguais. Descontar as duas
+ * seria contar o mesmo dinheiro duas vezes.
  *
  * Usa só a renda de quem olha — a projeção de uma pessoa nunca lê o salário da
- * outra (invariante 5). A parte dela nos gastos do casal NÃO entra aqui: ela já
- * saiu como contribuição, e é do valor central que as compras do casal são pagas.
- * Somar as duas seria contar o mesmo dinheiro duas vezes.
- *
- * `null` sem salário cadastrado: sem a base, qualquer "sobra" seria inventada.
+ * outra (invariante 5). `null` sem salário cadastrado: sem a base, qualquer
+ * "sobra" seria inventada.
  */
 export function projecaoPessoal(dados: {
   salario: number | null | undefined
-  contribuicoes: ReadonlyArray<number | null>
-  gastosPessoais: number
-  aportesPessoais: number
+  gasto: number
+  aportes: number
 }): ProjecaoPessoal | null {
   if (!dados.salario) return null
-  const contribuicao = centavos(dados.contribuicoes.reduce<number>((t, c) => t + (c ?? 0), 0))
-  return {
-    ...projetar(dados.salario - contribuicao, dados.gastosPessoais, dados.aportesPessoais),
-    salario: centavos(dados.salario),
-    contribuicao,
-  }
+  return { ...projetar(dados.salario, dados.gasto, dados.aportes), salario: centavos(dados.salario) }
 }
 
 /**

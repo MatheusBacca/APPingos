@@ -10,9 +10,10 @@ import { formatarPercentual } from '@/lib/dinheiro'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 import { ehAdmin } from '~/types/database.types'
 import { useMesDeOrcamentos } from '~/composables/useMesDeOrcamentos'
-import { fracaoDe, gastoPorCategoria, meuBolso, parteDe, totalDoMes } from '~/types/orcamento'
+import { fracaoDe, gastoPorCategoria, parteDe, totalDoMes } from '~/types/orcamento'
 import type { CompraDoMes } from '~/types/orcamento'
 import type { Barra } from '~/components/GraficoBarras.vue'
+import { useContaDoMes } from '~/composables/useContaDoMes'
 import { useGastosPessoais } from '~/composables/useGastosPessoais'
 import { useMembros } from '~/composables/useMembros'
 import { useComprasDoMes, useSerieMensal, useSerieSemanal, useCategorias, useRemoverCompra } from '~/composables/useOrcamento'
@@ -41,7 +42,9 @@ const { espacoPessoalId, disponivel: temGavetaPessoal, ligado: mostrandoPessoais
 
 // O mês do módulo (`useMesDeOrcamentos`): o do painel, ou o `?mes=AAAA-MM` do atalho.
 const competencia = useMesDeOrcamentos()
-const { data: compras, isPending } = useComprasDoMes(competencia)
+const { data: comprasLidas, isPending } = useComprasDoMes(competencia)
+/** Aplicação não é gasto (`compra.aplicacao`): fica à vista, mas fora de toda soma desta tela. */
+const compras = computed(() => comprasLidas.value?.filter(c => !c.aplicacao))
 const { data: serie, isFetching: buscandoSerie } = useSerieMensal(competencia)
 const { data: semanal, isFetching: buscandoSemanal } = useSerieSemanal(competencia)
 
@@ -102,18 +105,22 @@ const situacao = computed(() => {
  * Duas leituras que NÃO se somam, e é esse o ponto.
  *
  * "Gasto do espaço" é o que existe desde sempre: o que o casal comprou no mês,
- * rateável, e a única coisa que o acerto do mês enxerga. "Meu bolso" é a sua
+ * rateável, e a única coisa que o acerto do mês enxerga. "Meu mês" é a sua
  * parte disso mais o que é só seu. Um total único misturando as duas coisas
  * seria um número que não responde pergunta nenhuma — metade dele é dívida da
  * outra pessoa.
  */
 const total = computed(() => totalDoMes(compras.value ?? []))
 
-const comprasPessoais = computed(() => pessoais.value ?? [])
+const comprasPessoais = computed(() => (pessoais.value ?? []).filter(c => !c.aplicacao))
+const aplicacoes = computed(() => [...(comprasLidas.value ?? []), ...(pessoais.value ?? [])].filter(c => c.aplicacao))
 
-const bolso = computed(() =>
-  meuBolso(compras.value ?? [], comprasPessoais.value, usuarioId.value),
-)
+/*
+ * O MESMO "Meu mês" do painel e do Planejamento (`useContaDoMes`): a sua parte em
+ * todos os espaços, os gastos pessoais e o que ainda espera destino na caixa. Já
+ * foi uma soma só do espaço aberto, e o número mudava conforme o espaço.
+ */
+const { meuGasto, carregando: carregandoMeuMes, erro: erroNoMeuMes } = useContaDoMes(competencia)
 
 /**
  * As duas gavetas viram um conjunto só antes de qualquer leitura — dois blocos
@@ -441,8 +448,12 @@ async function onRemover(compra: CompraDoMes) {
             convidar a isso.
           -->
           <div v-if="mostrandoPessoais" class="border-l pl-4 text-right">
-            <p class="text-xs text-muted-foreground">Meu bolso</p>
-            <p class="text-lg font-semibold">{{ dinheiro(bolso) }}</p>
+            <p class="text-xs text-muted-foreground">Meu mês</p>
+            <p class="text-lg font-semibold">
+              <template v-if="erroNoMeuMes"><span aria-hidden="true">—</span><span class="sr-only">não deu para carregar</span></template>
+              <template v-else-if="carregandoMeuMes"><span aria-hidden="true">…</span><span class="sr-only">carregando</span></template>
+              <template v-else>{{ dinheiro(meuGasto.gasto) }}</template>
+            </p>
           </div>
         </div>
       </div>
@@ -457,8 +468,8 @@ async function onRemover(compra: CompraDoMes) {
 
     <p v-if="mostrandoPessoais" class="-mt-3 text-xs text-muted-foreground">
       <strong>Gasto do espaço</strong> é o que vocês compraram juntos, e é o que o acerto do mês
-      usa. <strong>Meu bolso</strong> é a sua parte disso mais os seus gastos pessoais — que só
-      você vê.
+      usa. <strong>Meu mês</strong> é a sua parte em todos os espaços mais os seus gastos pessoais — que só
+      você vê<template v-if="meuGasto.naCaixa">, contando {{ dinheiro(meuGasto.naCaixa) }} que ainda esperam destino na caixa de entrada</template>.
     </p>
 
     <p v-if="situacao === 'futuro'" class="text-sm text-muted-foreground">
@@ -575,6 +586,23 @@ async function onRemover(compra: CompraDoMes) {
         @selecionar="editar"
         @remover="onRemover"
       />
+
+      <details v-if="aplicacoes.length" class="mt-4 border-t pt-3 text-sm" data-testid="aplicacoes">
+        <summary class="cursor-pointer text-muted-foreground">
+          {{ aplicacoes.length === 1 ? '1 aplicação' : `${aplicacoes.length} aplicações` }}, somando
+          {{ dinheiro(aplicacoes.reduce((s, c) => s + c.valor, 0)) }}: não contam como gasto
+        </summary>
+        <ListaDeCompras
+          class="mt-3"
+          :compras="aplicacoes"
+          :minha-parte="minhaParteDe"
+          :pode-editar="podeEditar"
+          :detalhe="detalheDe"
+          vazio=""
+          @selecionar="editar"
+          @remover="onRemover"
+        />
+      </details>
     </section>
 
     <CategoriaCompras

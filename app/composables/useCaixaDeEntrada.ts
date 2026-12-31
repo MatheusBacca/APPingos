@@ -7,6 +7,7 @@ import type { CompraCandidata, TransacaoDaCaixa } from '~/lib/caixa-de-entrada'
 import type { PlanoDaCompra } from '~/lib/importacao-bancaria'
 import { limparNomeDaRegra } from '~/lib/auto-tag'
 import type { DestinoDaRegra, RegraAprendida } from '~/lib/auto-tag'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import { somarDias, somarMeses } from '~/lib/datas'
 import { JANELA_JA_LANCEI_DIAS } from '~/lib/caixa-de-entrada'
 import { useEspacoQuery } from '~/composables/useSpaceQuery'
@@ -105,38 +106,6 @@ export function useTransacoesDaCaixa() {
         linhas.push(...pagina)
         if (pagina.length < PAGINA_DO_BANCO) return linhas
       }
-    },
-  })
-}
-
-/**
- * As últimas movimentações do extrato de quem está logado — classificadas ou
- * não, entradas e saídas, transferências e pagamento de fatura. É o cartão
- * "Últimas movimentações" do painel de Orçamentos.
- *
- * Só o que já compensou (`pendente = false`): a linha pendente ainda pode mudar
- * de valor ou sumir, e o painel não é lugar de conferir isso.
- */
-export function useMovimentacoesRecentes(quantas = 6) {
-  const supabase = useSupabaseClient()
-  const usuarioId = useUsuarioId()
-
-  return useQuery({
-    queryKey: [CHAVE, usuarioId, 'recentes', quantas],
-    enabled: computed(() => !!usuarioId.value),
-    queryFn: async (): Promise<LinhaDaCaixa[]> => {
-      const { data, error } = await supabase
-        .from('transacao_bancaria')
-        .select(`${COLUNAS}, conta:conta_bancaria(${CONTA_DA_LINHA})`)
-        .eq('pendente', false)
-        // `neq` sozinho descartaria as linhas sem motivo (NULL <> x não é verdade em SQL).
-        .or('motivo_exclusao.is.null,motivo_exclusao.neq.valor_zero')
-        .order('data', { ascending: false })
-        .order('data_hora', { ascending: false, nullsFirst: false })
-        .limit(quantas)
-
-      if (error) throw error
-      return (data ?? []) as unknown as LinhaDaCaixa[]
     },
   })
 }
@@ -450,10 +419,8 @@ export function useClassificar() {
       return criada
     },
     onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: [CHAVE] }),
-      // O que virou compra, salário ou aporte aparece nas telas de espaço, de
-      // renda e de metas — que são cache de outras chaves.
-      queryClient.invalidateQueries({ predicate: q => q.queryKey[0] === 'space' }),
+      invalidarContaDoMes(queryClient),
+      // O que virou salário ou aporte aparece nas telas de renda e de metas.
       queryClient.invalidateQueries({ queryKey: ['renda'] }),
       queryClient.invalidateQueries({ queryKey: ['metas'] }),
       queryClient.invalidateQueries({ queryKey: ['caixinhas'] }),

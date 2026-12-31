@@ -9,6 +9,8 @@
  * quanto rende. Ver supabase/migrations/20261121120000_caixinhas.sql.
  */
 
+import { pareceAplicacao } from '~/lib/conta-do-mes'
+
 export interface MovimentoDaCaixinha {
   id: string
   valor: number
@@ -93,10 +95,7 @@ export function resumoPorBanco(posicoes: ReadonlyArray<PosicaoDoBanco>): ResumoD
  * Se a transação da caixa parece aplicação ou resgate — é o que põe
  * "Investimento" em primeiro na lista de destinos. Não classifica nada sozinha.
  */
-export function pareceInvestimento(t: { descricao: string, categoria_pluggy?: string | null }): boolean {
-  if (/^investments?$/i.test(t.categoria_pluggy ?? '')) return true
-  return /\b(aplica[cç][aã]o|resgate|rdb|cdb|caixinha|investimento|tesouro|lci|lca)\b/i.test(t.descricao)
-}
+export const pareceInvestimento = pareceAplicacao
 
 export interface TotalInvestido {
   total: number

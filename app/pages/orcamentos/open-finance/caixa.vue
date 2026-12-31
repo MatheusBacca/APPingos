@@ -13,7 +13,8 @@
  * vez passam por uma lista de conferência. Tudo com "Desfazer".
  *
  * Embaixo, o que foi classificado nos últimos 30 dias — é de lá que se desfaz
- * ou se muda uma compra de gaveta (`mover_compra`, da Frente A).
+ * ou se muda uma compra de gaveta (`mover_compra`, da Frente A), e que se ensina
+ * uma conta que vem todo mês (`RecorrenteDialogo`).
  */
 import { toast } from 'vue-sonner'
 import { useMediaQuery } from '@vueuse/core'
@@ -26,6 +27,7 @@ import {
   LandmarkIcon,
   LayersIcon,
   RefreshCwIcon,
+  RepeatIcon,
   SlidersHorizontalIcon,
   Undo2Icon,
 } from '@lucide/vue'
@@ -72,6 +74,8 @@ import {
 import type { FiltroDaCaixa, Origem } from '~/lib/caixa-lista'
 import { ROTULO_DESTINO_DA_REGRA, nomeDaTransacao, sugerirClassificacao } from '~/lib/auto-tag'
 import type { Sugestao } from '~/lib/auto-tag'
+import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
+import { recorrenteDaLinha } from '~/lib/recorrentes'
 import { seloDoBanco } from '~/lib/cartoes'
 import { nomeDoBanco } from '~/lib/instituicoes'
 import { useCategorias } from '~/composables/useOrcamento'
@@ -85,6 +89,7 @@ import {
 } from '~/composables/useCaixaDeEntrada'
 import type { LinhaClassificada, LinhaDaCaixa } from '~/composables/useCaixaDeEntrada'
 import { useAceiteDaCaixa } from '~/composables/useAceiteDaCaixa'
+import { useComprasRecorrentes } from '~/composables/useComprasRecorrentes'
 import { useConciliacaoPix } from '~/composables/useConciliacaoPix'
 import { useConexoesBancarias, useSincronizacaoInicial } from '~/composables/useContasBancarias'
 import { aguardandoSincronizacaoInicial } from '~/lib/contas-bancarias'
@@ -260,6 +265,8 @@ function avisoDoAceite(item: ItemDaCaixa): string | null {
 }
 
 function podeAceitar(item: ItemDaCaixa): boolean {
+  // Aceitar é meio a meio; a de todo mês tem divisão combinada, e passa pelo diálogo.
+  if (recorrenteDaLinha(item.principal, minhasDeTodoMes.value)) return false
   return aceitavel(sugestoes.value.get(item.chave)) && !avisoDoAceite(item)
 }
 
@@ -403,6 +410,17 @@ async function mover(linha: LinhaClassificada) {
     toast.error(mensagemDeErro(e, 'Não deu para mover a compra.'))
   }
 }
+
+// ---- vem todo mês -------------------------------------------------------------
+
+const { data: recorrentes } = useComprasRecorrentes()
+const minhasDeTodoMes = computed(() => (recorrentes.value ?? []).filter(r => r.user_id === usuarioId.value))
+const ensinando = ref<LinhaClassificada | null>(null)
+
+const podeVirTodoMes = (l: LinhaClassificada) =>
+  l.destino === 'compra' && !!l.compra && l.sentido === 'saida' && (l.parcelas_total ?? 1) <= 1
+  && !!chaveDoEstabelecimento(l.descricao)
+const jaVemTodoMes = (l: LinhaClassificada) => recorrenteDaLinha(l, minhasDeTodoMes.value)
 
 const ROTULO_DESTINO: Record<string, string> = {
   compra: 'Compra',
@@ -732,7 +750,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
           a de baixo: lado a lado, a descrição era cortada até sumir.
         -->
         <li v-for="linha in classificadas" :key="linha.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
-          <div class="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <div class="min-w-0 basis-full xl:basis-0 xl:flex-1">
             <p class="truncate">{{ linha.descricao }}</p>
             <p class="text-xs text-muted-foreground">{{ formatarDia(linha.data) }} · {{ dinheiro(Number(linha.valor)) }}</p>
           </div>
@@ -741,6 +759,18 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
             <template v-if="linha.compra"> · {{ nomeDoEspaco(linha.compra.space_id) }}</template>
             <template v-if="linha.motivo_exclusao && linha.destino === 'ignorada'"> · {{ ROTULO_MOTIVO[linha.motivo_exclusao] }}</template>
           </span>
+          <Button
+            v-if="podeVirTodoMes(linha)"
+            size="sm"
+            variant="ghost"
+            class="gap-1"
+            :class="jaVemTodoMes(linha) ? '' : 'text-muted-foreground'"
+            :aria-label="`${jaVemTodoMes(linha) ? 'Atualizar conta de todo mês' : 'Vem todo mês'}: ${linha.compra!.descricao}`"
+            @click="ensinando = linha"
+          >
+            <RepeatIcon class="size-3.5" />
+            {{ jaVemTodoMes(linha) ? 'Todo mês ✓' : 'Vem todo mês' }}
+          </Button>
           <Button
             v-if="linha.compra && destinoDaMudanca(linha)"
             size="sm"
@@ -773,5 +803,7 @@ const nomeDoEspaco = (id: string) => store.espacos.find(e => e.id === id)?.nome 
       :instituicao="emClassificacao ? contaDe(emClassificacao.item.principal.conta_id)?.conexao?.instituicao ?? null : null"
       @fechar="fecharClassificacao"
     />
+
+    <RecorrenteDialogo :linha="ensinando" :existente="(ensinando && jaVemTodoMes(ensinando)?.chave) || null" @fechar="ensinando = null" />
   </div>
 </template>

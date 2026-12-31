@@ -7,7 +7,7 @@
  * mês seguinte.
  */
 import { describe, expect, it } from 'vitest'
-import { linhaAClassificar, linhaDoMes, linhaPessoais, mesesDoPainel } from '~/composables/useResumoOrcamentos'
+import { linhaAClassificar, linhaDoMes, linhaDoMeuMes, mesesDoPainel } from '~/composables/useResumoOrcamentos'
 import type { MesDoPainel } from '~/composables/useResumoOrcamentos'
 import type { CompraDoMes } from '~/types/orcamento'
 
@@ -99,32 +99,25 @@ describe('linhaDoMes', () => {
   })
 })
 
-describe('linhaPessoais', () => {
-  const pessoal = (valor: number): CompraDoMes => ({
-    ...compra(valor, EU),
-    id: `p-${valor}`,
-    space_id: 'pessoal',
-    participantes: [{ user_id: EU, peso: 1, informado_como: 'percentual' as const }],
-  })
+describe('linhaDoMeuMes', () => {
+  it('mostra o gasto da conta única sem tom — não é dívida a favor nem contra', () => {
+    const linha = linhaDoMeuMes({ competencia: '2026-08-01', gasto: 42.5 })
 
-  it('soma os gastos do mês sem tom — não é dívida a favor nem contra', () => {
-    const linha = linhaPessoais('2026-08-01', [pessoal(30), pessoal(12.5)])
-
-    expect(linha).toMatchObject({ rotulo: 'Pessoais', nota: 'Agosto', tom: 'neutro' })
+    expect(linha).toMatchObject({ rotulo: 'Meu mês', nota: 'Agosto', tom: 'neutro' })
     expect(linha?.valor).toContain('42,50')
     // Sem sinal: não há direção, ninguém deve nada a ninguém.
     expect(linha?.valor).not.toContain('−')
     expect(linha?.valor).not.toContain('+')
   })
 
-  it('não ocupa uma linha do painel quando não houve gasto pessoal', () => {
-    expect(linhaPessoais('2026-08-01', [])).toBeNull()
+  it('não ocupa uma linha do painel quando não houve gasto', () => {
+    expect(linhaDoMeuMes({ competencia: '2026-08-01', gasto: 0 })).toBeNull()
   })
 
   it('não colide com a chave da linha de dívida do mesmo mês', () => {
     const divida = linhaDoMes(mes('2026-08-01', 'Aberto'), [compra(100, ELA)], MEMBROS, EU)
 
-    expect(linhaPessoais('2026-08-01', [pessoal(30)])?.chave).not.toBe(divida?.chave)
+    expect(linhaDoMeuMes({ competencia: '2026-08-01', gasto: 30 })?.chave).not.toBe(divida?.chave)
   })
 })
 

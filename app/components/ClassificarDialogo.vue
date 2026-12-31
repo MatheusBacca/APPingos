@@ -15,7 +15,8 @@
  * (`sugerirClassificacao`: o que a pessoa escolheu antes para o estabelecimento,
  * a marca conhecida ou a categoria da Pluggy) — preenchida, nunca salva: só o
  * Confirmar grava, e só ele cria a categoria se ela ainda não existir no espaço.
- * Confirmar também ensina a escolha (`aprender_classificacao`).
+ * Confirmar também ensina a escolha (`aprender_classificacao`). "Vem todo mês"
+ * ensina mais: as próximas cobranças entram sozinhas (`tornar_recorrente`).
  */
 import { toast } from 'vue-sonner'
 import { AlertTriangleIcon, SparklesIcon } from '@lucide/vue'
@@ -30,7 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { formatarDia, formatarMes, somarMeses } from '@/lib/datas'
+import { formatarDia, formatarMes, somarDias, somarMeses } from '@/lib/datas'
 import { formatarDinheiro } from '@/lib/dinheiro'
 import { mensagemDeErro } from '@/lib/utils'
 import {
@@ -40,8 +41,10 @@ import {
   participantesDaDivisao,
 } from '~/lib/caixa-de-entrada'
 import type { DivisaoRapida, ItemDaCaixa, ModoClassificacao } from '~/lib/caixa-de-entrada'
+import { nomeSemMes, textoDaDivisao } from '~/lib/contas-de-todo-mes'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
-import { ROTULO_DESTINO_DA_REGRA, nomeParaAprender, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
+import { recorrenteDaLinha } from '~/lib/recorrentes'
+import { ROTULO_DESTINO_DA_REGRA, limparNomeDaRegra, nomeParaAprender, rotuloParaRegra, sugerirClassificacao } from '~/lib/auto-tag'
 import { rateioIgual } from '~/types/orcamento'
 import { useCategorias } from '~/composables/useOrcamento'
 import {
@@ -52,6 +55,7 @@ import {
   useMetasAtivas,
   useRegrasClassificacao,
 } from '~/composables/useCaixaDeEntrada'
+import { useComprasRecorrentes, useTornarRecorrente } from '~/composables/useComprasRecorrentes'
 import { useMinhaRenda, useRendaRecebida } from '~/composables/useRenda'
 import { useUsuarioId } from '~/composables/useUsuarioId'
 import { useSpaceStore } from '~/stores/space'
@@ -71,6 +75,7 @@ const emit = defineEmits<{ fechar: [] }>()
 const store = useSpaceStore()
 const usuarioId = useUsuarioId()
 const classificar = useClassificar()
+const tornarRecorrente = useTornarRecorrente()
 
 const espacosDeCasal = computed(() => store.espacos.filter(e => e.tipo === 'casal'))
 const espacoPessoal = computed(() => store.espacos.find(e => e.tipo === 'pessoal')?.id ?? null)
@@ -91,6 +96,10 @@ const novaCaixinha = ref<{ nome: string, space_id: string } | null>(null)
 const categoriaTocada = ref(false)
 /** A pessoa mexeu na descrição: o nome da regra para de sobrescrever o campo. */
 const descricaoTocada = ref(false)
+/** O que a pessoa respondeu em "Vem todo mês"; nulo enquanto não mexeu. */
+const todoMesEscolhido = ref<boolean | null>(null)
+/** A pessoa mexeu na divisão: o combinado da conta de todo mês para de sobrescrever. */
+const divisaoTocada = ref(false)
 
 const { data: renda } = useMinhaRenda()
 
@@ -105,6 +114,8 @@ watch(() => [props.item, props.modo] as const, ([item]) => {
   categoria.value = ''
   categoriaTocada.value = false
   divisao.value = 'igual'
+  todoMesEscolhido.value = null
+  divisaoTocada.value = false
   compraEscolhida.value = null
   metaEscolhida.value = null
   caixinhaEscolhida.value = null
@@ -134,6 +145,54 @@ const caixinhas = computed(() => (todasAsCaixinhas.value ?? []).filter(c => !c.a
 const salvarCaixinha = useSalvarCaixinha()
 const { data: regras } = useRegrasClassificacao()
 
+// ---- vem todo mês --------------------------------------------------------------
+
+const { data: recorrentes } = useComprasRecorrentes()
+const chaveDaCobranca = computed(() => (props.item ? chaveDoEstabelecimento(props.item.principal.descricao) : ''))
+/** Parcelada já tem as próximas no mês certo; sem chave, não há como reconhecer a próxima. */
+const podeVirTodoMes = computed(() =>
+  (props.modo === 'casal' || props.modo === 'pessoal')
+  && props.item?.sentido === 'saida' && props.item.plano.parcelas === 1 && !!chaveDaCobranca.value,
+)
+const recorrente = computed(() => (props.item
+  ? recorrenteDaLinha(props.item.principal, (recorrentes.value ?? []).filter(r => r.user_id === usuarioId.value))
+  : null))
+/**
+ * É a deste mês (quase sempre com outro preço), e vai para a mesma gaveta: não uma
+ * antiga, nem outra compra no mesmo lugar.
+ */
+const jaVemTodoMes = computed(() => {
+  const r = recorrente.value
+  const p = props.item?.principal
+  return !!r && !!p && podeVirTodoMes.value && p.data >= somarDias(r.ultima_data, 20) && r.space_id === espacoDestino.value
+})
+/** O combinado, quando cabe nas três divisões rápidas. */
+const divisaoCombinada = computed<DivisaoRapida | null>(() => {
+  const partes = (recorrente.value?.divisao ?? []).filter(d => Number(d.peso) > 0)
+  if (partes.length === 1) return partes[0]!.user_id === usuarioId.value ? 'so-eu' : 'so-outro'
+  return partes.length === 2 && Number(partes[0]!.peso) === Number(partes[1]!.peso) ? 'igual' : null
+})
+/** 60/40 não cabe nas rápidas: vale o combinado até a pessoa escolher uma. */
+const outroRateio = computed(() =>
+  (props.modo === 'casal' && jaVemTodoMes.value && !divisaoCombinada.value && !divisaoTocada.value ? recorrente.value!.divisao : null))
+const textoDoRateio = computed(() => (outroRateio.value
+  ? textoDaDivisao(outroRateio.value, usuarioId.value, id => membros.value?.find(m => m.user_id === id)?.exibicao ?? 'Alguém')
+  : null))
+// Abre como o combinado: confirmar sem olhar não pode trocar quem paga.
+watch([jaVemTodoMes, () => props.item], ([ja]) => {
+  if (!ja) return
+  if (!divisaoTocada.value && divisaoCombinada.value) divisao.value = divisaoCombinada.value
+  if (!descricaoTocada.value) descricao.value = recorrente.value!.descricao
+}, { immediate: true })
+function escolherDivisao(d: DivisaoRapida) {
+  divisao.value = d
+  divisaoTocada.value = true
+}
+const vemTodoMes = computed({
+  get: () => todoMesEscolhido.value ?? jaVemTodoMes.value,
+  set: (v: boolean) => { todoMesEscolhido.value = v },
+})
+
 /*
  * A sugestão com as categorias do espaço de DESTINO: "Mercado" no pessoal e
  * "Supermercado" no casal são nomes diferentes para a mesma coisa. Só para
@@ -160,7 +219,7 @@ watch([sugestao, () => props.modo], ([s, modo]) => {
  */
 watch(sugestao, (s) => {
   if (descricaoTocada.value || !props.item) return
-  descricao.value = s?.nome ?? rotuloParaRegra(props.item.principal)
+  descricao.value = jaVemTodoMes.value ? recorrente.value!.descricao : s?.nome ?? rotuloParaRegra(props.item.principal)
 }, { immediate: true })
 
 /** A descrição vai virar o nome do estabelecimento nas próximas (ou deixar de ser). */
@@ -225,7 +284,7 @@ const titulo = computed(() => ({
 // ---- salvar --------------------------------------------------------------------
 
 const podeSalvar = computed(() => {
-  if (!props.item || classificar.isPending.value) return false
+  if (!props.item || classificar.isPending.value || tornarRecorrente.isPending.value) return false
   switch (props.modo) {
     case 'casal': return !!espacoCasal.value && !!descricao.value.trim() && !!membros.value?.length
     case 'pessoal': return !!espacoPessoal.value && !!descricao.value.trim()
@@ -247,13 +306,19 @@ async function salvar() {
       case 'casal':
       case 'pessoal': {
         const casal = props.modo === 'casal'
+        const space = casal ? espacoCasal.value! : espacoPessoal.value!
+        const todoMes = podeVirTodoMes.value && vemTodoMes.value
+          ? { transacao: item.principal.id, chave: recorrente.value?.chave ?? chaveDaCobranca.value, descricao: nomeSemMes(descricao.value) || limparNomeDaRegra(descricao.value), valor: Number(item.principal.valor) }
+          : null
         await classificar.mutateAsync({
           tipo: 'compra',
           transacao: item.principal.id,
-          space: casal ? espacoCasal.value! : espacoPessoal.value!,
+          space,
           descricao: descricao.value.trim(),
           plano: item.plano,
-          participantes: casal
+          participantes: outroRateio.value
+            ? outroRateio.value.map(d => ({ user_id: d.user_id, peso: Number(d.peso), informado_como: 'percentual' as const }))
+            : casal
             ? participantesDaDivisao(divisao.value, eu, (membros.value ?? []).map(m => m.user_id))
             : rateioIgual([eu]),
           categoria: categoria.value.trim() || null,
@@ -269,7 +334,18 @@ async function salvar() {
               }
             : undefined,
         })
-        toast.success(casal ? `Lançada em ${nomeDoEspaco(espacoCasal.value!)}.` : 'Lançada nos seus gastos pessoais.')
+        toast.success(casal ? `Lançada em ${nomeDoEspaco(space)}.` : 'Lançada nos seus gastos pessoais.')
+        if (todoMes) {
+          // A compra já foi lançada: falhar aqui não pode parecer que ela falhou.
+          try {
+            await tornarRecorrente.mutateAsync(todoMes)
+          }
+          catch (e) {
+            toast.error('A compra foi lançada, mas não deu para marcar que vem todo mês. Tente de novo em “Classificadas nos últimos 30 dias”.', {
+              description: mensagemDeErro(e, 'Tente de novo daqui a pouco.'),
+            })
+          }
+        }
         break
       }
       case 'ja-lancei':
@@ -374,17 +450,29 @@ async function salvar() {
           <legend class="text-sm font-medium">Quem deve</legend>
           <div class="flex flex-wrap gap-2 text-sm">
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="igual" class="accent-primary"> Metade cada
+              <input :checked="!outroRateio && divisao === 'igual'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('igual')"> Metade cada
             </label>
             <label class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-eu" class="accent-primary"> Só eu
+              <input :checked="!outroRateio && divisao === 'so-eu'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('so-eu')"> Só eu
             </label>
             <label v-if="outro" class="flex items-center gap-1.5 rounded-md border px-2.5 py-1.5">
-              <input v-model="divisao" type="radio" value="so-outro" class="accent-primary"> Só {{ outro.exibicao }}
+              <input :checked="!outroRateio && divisao === 'so-outro'" type="radio" name="caixa-divisao" class="accent-primary" @change="escolherDivisao('so-outro')"> Só {{ outro.exibicao }}
             </label>
           </div>
-          <p class="text-xs text-muted-foreground">Outro rateio se ajusta depois, editando a compra.</p>
+          <p v-if="textoDoRateio" class="text-xs text-muted-foreground">Como combinado: {{ textoDoRateio }}. Escolha acima para mudar.</p>
+          <p v-else class="text-xs text-muted-foreground">Outro rateio se ajusta depois, editando a compra.</p>
         </fieldset>
+
+        <label v-if="podeVirTodoMes" class="flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2">
+          <input v-model="vemTodoMes" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-primary">
+          <span class="min-w-0 text-sm">
+            <span class="font-medium">Vem todo mês</span>
+            <span class="block text-xs text-muted-foreground">
+              <template v-if="jaVemTodoMes">Você já espera esta conta. Marcado, as próximas seguem o valor e a divisão desta.</template>
+              <template v-else>A próxima entra sozinha, com esta divisão, até parar de vir.</template>
+            </span>
+          </span>
+        </label>
 
         <p v-if="item.plano.parcelas > 1" class="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           Compra de {{ formatarDinheiro(item.plano.valor_total) }} em {{ item.plano.parcelas }}x, a partir de
@@ -519,7 +607,7 @@ async function salvar() {
       <DialogFooter>
         <Button variant="ghost" @click="emit('fechar')">Cancelar</Button>
         <Button :disabled="!podeSalvar" @click="salvar">
-          {{ classificar.isPending.value ? 'Salvando…' : 'Confirmar' }}
+          {{ classificar.isPending.value || tornarRecorrente.isPending.value ? 'Salvando…' : 'Confirmar' }}
         </Button>
       </DialogFooter>
     </DialogContent>

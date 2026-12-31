@@ -700,9 +700,12 @@ export interface CompraParaLancar {
  * mesma compra viram UMA, com o plano da menor parcela vista (recuo incluído).
  * O banco ainda filtra o que já foi classificado e o que é de antes da
  * designação — aqui é só o plano.
+ *
+ * `comPendentes` é das contas de todo mês, em que a pessoa já disse o que fazer: a
+ * cobrança entra no mês em que acontece, sem esperar a fatura fechar.
  */
-export function comprasParaLancar(linhas: TransacaoNormalizada[]): CompraParaLancar[] {
-  const elegiveis = linhas.filter(t => t.sentido === 'saida' && !t.pendente && !t.motivo_exclusao && t.valor > 0)
+export function comprasParaLancar(linhas: TransacaoNormalizada[], comPendentes = false): CompraParaLancar[] {
+  const elegiveis = linhas.filter(t => t.sentido === 'saida' && (comPendentes || !t.pendente) && !t.motivo_exclusao && t.valor > 0)
   const { compras, avulsas } = agruparParcelas(elegiveis)
 
   const plano = (p: PlanoDaCompra, transacoes: TransacaoNormalizada[]): CompraParaLancar => ({

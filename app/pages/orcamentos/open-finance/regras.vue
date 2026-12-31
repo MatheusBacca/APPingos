@@ -9,15 +9,16 @@
  *
  * "Classificar sozinha" é o opt-in de cada regra, e só existe para o espaço
  * PESSOAL depois de três escolhas iguais (o check `regra_automatica_so_pessoal`
- * da migration 20261117120000). Para o espaço do casal nunca: nada entra lá sem
- * um toque humano (docs/notion-plano-open-finance.md, "Lembrar a escolha por
- * estabelecimento").
+ * da migration 20261117120000). Para o espaço do casal nunca: lá, a única coisa que
+ * entra sem um toque a cada compra é a conta que a pessoa marcou "Vem todo mês"
+ * (`ContasDeTodoMes`, no alto da página).
  *
  * O nome de cada regra é o que a pessoa escolheu (`nome`, editável aqui ou
  * aprendido da descrição digitada ao classificar); sem ele, o que o app deduz
  * (`rotulo`). As próximas compras do estabelecimento chegam com esse nome.
  *
- * Tudo aqui é da pessoa logada (RLS `user_id = auth.uid()`).
+ * As regras são da pessoa logada (RLS `user_id = auth.uid()`); as contas de todo
+ * mês são do espaço, e os dois do casal as veem.
  */
 import { toast } from 'vue-sonner'
 import { CheckIcon, PencilIcon, SearchIcon, SparklesIcon, Trash2Icon, XIcon } from '@lucide/vue'
@@ -74,7 +75,7 @@ const CLASSE_DESTINO = {
 const podeAlternar = (r: RegraClassificacao) => r.automatica || podeSerAutomatica(r)
 
 function porQueNaoAutomatica(r: RegraClassificacao): string {
-  if (r.destino !== 'pessoal') return 'Só compras pessoais classificam sozinhas — o casal sempre confirma.'
+  if (r.destino !== 'pessoal') return 'Só compras pessoais classificam sozinhas. No casal, só entra sozinha a conta marcada “Vem todo mês”.'
   const faltam = 3 - r.vezes
   return faltam === 1 ? 'Disponível depois de mais 1 escolha igual.' : `Disponível depois de mais ${faltam} escolhas iguais.`
 }
@@ -146,10 +147,13 @@ async function salvarNome(r: RegraClassificacao) {
 
 <template>
   <div class="space-y-6">
-    <OrcamentosCabecalho titulo="Regras" subtitulo="O que o app aprendeu de cada estabelecimento para sugerir sozinho. Só você vê." />
+    <OrcamentosCabecalho titulo="Regras" subtitulo="As contas que o app espera todo mês e o que ele aprendeu de cada estabelecimento." />
 
+    <ContasDeTodoMes />
+
+    <h2 class="text-sm font-medium">Regras aprendidas</h2>
     <p class="text-sm text-muted-foreground">
-      Cada vez que você classifica uma compra na caixa de entrada, o app lembra a escolha para aquele
+      Só você vê. Cada vez que você classifica uma compra na caixa de entrada, o app lembra a escolha para aquele
       estabelecimento e a sugere da próxima vez — já preenchida, esperando o seu toque. No lápis, dê ao
       estabelecimento um nome seu: as próximas compras dele chegam com esse nome.
     </p>

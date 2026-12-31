@@ -7,6 +7,7 @@ import type { Sugestao } from '~/lib/auto-tag'
 import { participantesDaDivisao } from '~/lib/caixa-de-entrada'
 import type { ItemDaCaixa } from '~/lib/caixa-de-entrada'
 import { chaveDoEstabelecimento } from '~/lib/estabelecimentos'
+import { invalidarContaDoMes } from '~/lib/invalidar-conta'
 import { rateioIgual } from '~/types/orcamento'
 import { useClassificar } from '~/composables/useCaixaDeEntrada'
 import { useUsuarioId } from '~/composables/useUsuarioId'
@@ -111,10 +112,7 @@ export function useAceiteDaCaixa() {
   async function apagarCompra(compraId: string) {
     const { error } = await supabase.from('compra').delete().eq('id', compraId)
     if (error) throw error
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['caixa-de-entrada'] }),
-      queryClient.invalidateQueries({ predicate: q => q.queryKey[0] === 'space' }),
-    ])
+    await invalidarContaDoMes(queryClient)
   }
 
   /*

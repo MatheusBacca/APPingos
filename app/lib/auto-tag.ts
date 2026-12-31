@@ -8,9 +8,9 @@
  *   2. o dicionário de marcas conhecidas (`~/lib/estabelecimentos`);
  *   3. a categoria que a Pluggy mandou.
  *
- * É sempre SUGESTÃO PRÉ-PREENCHIDA, nunca lançamento: nada entra no espaço do
- * casal sem um toque humano (docs/notion-plano-open-finance.md, "Lembrar a
- * escolha por estabelecimento"). Por isso o destino só vem da fonte 1 — a marca
+ * É sempre SUGESTÃO PRÉ-PREENCHIDA, nunca lançamento (docs/notion-plano-open-finance.md,
+ * "Lembrar a escolha por estabelecimento"). No espaço do casal, só entra sem um toque
+ * a conta que a pessoa marcou "Vem todo mês" (`~/lib/recorrentes`). Por isso o destino só vem da fonte 1 — a marca
  * diz "iFood é Delivery", mas não diz se o seu iFood é do casal ou só seu.
  *
  * Tudo aqui é função pura, testada em test/auto-tag.test.ts.

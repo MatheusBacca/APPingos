@@ -37,3 +37,6 @@ dados-prod/
 
 # Prints das telas para revisão das PRs (locais).
 prints-pr/
+
+# Saídas locais do Claude (reviews, prints, cópias de dados, perfil de navegador): nunca no git.
+.claude-outputs/

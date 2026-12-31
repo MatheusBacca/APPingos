@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { destinoEfetivo, faturaPorDestino } from '~/lib/cartoes'
 import type { FinalDoCartao, LancamentoDoCartao } from '~/lib/cartoes'
-import { FAIXAS_PADRAO, acertoAPagar, consumoDosOutrosEspacos, problemaNasFaixas, repartirSalario, saldosNosAcertos, somarAcertos, tomDoSalario } from '~/lib/painel-orcamentos'
+import { FAIXAS_PADRAO, problemaNasFaixas, saldosNosAcertos, somarAcertos } from '~/lib/painel-orcamentos'
 import { saldoDoMes } from '~/types/orcamento'
 import { formatarDinheiro } from '@/lib/dinheiro'
 import { VALOR_OCULTO, mascararMantendoSinal, useValoresOcultos } from '~/composables/useValoresOcultos'
@@ -98,46 +98,7 @@ function compra(space_id: string, valor: number, pesos: Record<string, number>):
   }
 }
 
-describe('consumoDosOutrosEspacos', () => {
-  const espacos = [
-    { id: 'pessoal', nome: 'Pessoal', tipo: 'pessoal' },
-    { id: CASAL, nome: 'SpacePingos', tipo: 'casal' },
-    { id: 'familia', nome: 'Família', tipo: 'familia' },
-  ]
-  const compras = new Map<string, CompraDoMes[]>([
-    ['pessoal', [compra('pessoal', 80, { [EU]: 1 })]],
-    [CASAL, [compra(CASAL, 100, { [EU]: 1, [ELA]: 1 }), compra(CASAL, 30, { [ELA]: 1 })]],
-  ])
-
-  it('no pessoal: a sua parte em cada espaço compartilhado, sem o próprio pessoal', () => {
-    expect(consumoDosOutrosEspacos({ ativo: 'pessoal', espacos, compras, eu: EU })).toEqual([
-      { spaceId: CASAL, nome: 'SpacePingos', pessoal: false, valor: 50 },
-      { spaceId: 'familia', nome: 'Família', pessoal: false, valor: 0 },
-    ])
-  })
-
-  it('num compartilhado: a gaveta pessoal inteira e a sua parte nos demais', () => {
-    expect(consumoDosOutrosEspacos({ ativo: CASAL, espacos, compras, eu: EU })).toEqual([
-      { spaceId: 'pessoal', nome: 'Pessoal', pessoal: true, valor: 80 },
-      { spaceId: 'familia', nome: 'Família', pessoal: false, valor: 0 },
-    ])
-  })
-})
-
 describe('faixas do salário', () => {
-  it('verde abaixo da atenção, âmbar a partir dela, vermelho a partir do alerta', () => {
-    expect(tomDoSalario(0.69)).toBe('tranquilo')
-    expect(tomDoSalario(0.7)).toBe('atencao')
-    expect(tomDoSalario(1)).toBe('alerta')
-    expect(tomDoSalario(Infinity)).toBe('alerta')
-  })
-
-  it('respeita as faixas da pessoa', () => {
-    const faixas = { atencao: 0.4, alerta: 0.6 }
-    expect(tomDoSalario(0.3, faixas)).toBe('tranquilo')
-    expect(tomDoSalario(0.5, faixas)).toBe('atencao')
-    expect(tomDoSalario(0.6, faixas)).toBe('alerta')
-  })
 
   it('o padrão espelha o default da migration', () => {
     expect(FAIXAS_PADRAO).toEqual({ atencao: 0.7, alerta: 1 })
@@ -220,47 +181,6 @@ describe('somarAcertos', () => {
   it('espaço que zera na soma sai da lista', () => {
     const r = somarAcertos({ total: 10, porEspaco: [{ spaceId: CASAL, saldo: 10 }] }, { total: -10, porEspaco: [{ spaceId: CASAL, saldo: -10 }] })
     expect(r).toEqual({ total: 0, porEspaco: [] })
-  })
-})
-
-describe('o acerto no salário', () => {
-  it('o que te devem abate as faturas; o que você deve soma', () => {
-    expect(acertoAPagar(1000, 300)).toBe(700)
-    expect(acertoAPagar(1000, -300)).toBe(1300)
-    expect(acertoAPagar(200, 500)).toBe(0)
-  })
-
-  const arcos = (r: NonNullable<ReturnType<typeof repartirSalario>>) => Object.fromEntries(r.fatias.map(f => [f.chave, f.valor]))
-
-  it('o que te devem é uma sub-fatia dentro de Faturas e abate na conta', () => {
-    const r = repartirSalario({ salario: 5000, faturas: 3000, investido: 500, acerto: 900 })!
-    // Faturas inteira na pizza (2100 + 900 = 3000), o Receberei dentro dela.
-    expect(arcos(r)).toEqual({ faturas: 2100, receber: 900, devo: 0, investido: 500, livre: 1500 })
-    expect(r.fatias.map(f => f.chave)).toEqual(['faturas', 'receber', 'devo', 'investido', 'livre'])
-    expect([r.faturasDoBanco, r.receber, r.devo]).toEqual([3000, 900, 0])
-    // 5000 − (3000 − 900) − 500
-    expect(r.resultado).toBe(2400)
-    expect(r.fatias.reduce((s, f) => s + f.fracao, 0)).toBeCloseTo(1)
-  })
-
-  it('o que você deve é uma fatia a mais, ao lado de Faturas, e soma na conta', () => {
-    const r = repartirSalario({ salario: 5000, faturas: 3000, investido: 0, acerto: -400 })!
-    expect(arcos(r)).toEqual({ faturas: 3000, receber: 0, devo: 400, investido: 0, livre: 1600 })
-    expect([r.receber, r.devo, r.resultado]).toEqual([0, 400, 1600])
-  })
-
-  it('dever no acerto pode passar do salário: resultado negativo, pizza inteira', () => {
-    const r = repartirSalario({ salario: 1000, faturas: 900, investido: 0, acerto: -200 })!
-    expect(r.resultado).toBe(-100)
-    expect(arcos(r).livre).toBe(0)
-    expect(r.fatias.reduce((s, f) => s + f.fracao, 0)).toBeCloseTo(1)
-  })
-
-  it('receber mais que a fatura: a sub-fatia não passa de Faturas, a conta usa o valor todo', () => {
-    const r = repartirSalario({ salario: 1000, faturas: 200, investido: 0, acerto: 500 })!
-    expect(arcos(r)).toEqual({ faturas: 0, receber: 200, devo: 0, investido: 0, livre: 800 })
-    expect(r.receber).toBe(500)
-    expect(r.resultado).toBe(1300)
   })
 })
 

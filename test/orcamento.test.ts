@@ -7,18 +7,7 @@
  * elas aparece o clássico "você tem +1.150,61 e ela −1.150,62", sem explicação.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  acertoDesatualizado,
-  competenciasAcertadas,
-  dividirIgualmente,
-  fracaoDe,
-  fracaoNaFatia,
-  gastoPorCategoria,
-  meuBolso,
-  rateioIgual,
-  saldoDoMes,
-  totalDoMes,
-} from '~/types/orcamento'
+import { acertoDesatualizado, competenciasAcertadas, dividirIgualmente, fracaoDe, fracaoNaFatia, gastoPorCategoria, rateioIgual, saldoDoMes } from '~/types/orcamento'
 import type { CompraDoMes } from '~/types/orcamento'
 
 const EU = 'eu'
@@ -103,45 +92,6 @@ describe('saldoDoMes', () => {
 
     expect(saldos.find(s => s.user_id === ELA)?.devido).toBe(0)
     expect(saldos.find(s => s.user_id === EU)?.saldo).toBe(0)
-  })
-})
-
-describe('meuBolso', () => {
-  const pessoal = (valor: number): CompraDoMes => ({
-    ...compra(valor, EU, { [EU]: 1 }),
-    id: `p-${valor}`,
-    space_id: 'pessoal',
-  })
-
-  it('soma a sua parte do compartilhado com os pessoais inteiros', () => {
-    // 50 (metade de 100) + 30 = 80
-    const bolso = meuBolso([compra(100, ELA, { [EU]: 1, [ELA]: 1 })], [pessoal(30)], EU)
-
-    expect(bolso).toBe(80)
-  })
-
-  it('não é o gasto do espaço — os dois números não se somam', () => {
-    const compartilhadas = [compra(100, ELA, { [EU]: 1, [ELA]: 1 })]
-
-    expect(totalDoMes(compartilhadas)).toBe(100)
-    expect(meuBolso(compartilhadas, [], EU)).toBe(50)
-  })
-
-  it('ignora o rateio de quem não é você', () => {
-    const bolso = meuBolso([compra(1500, ELA, { [EU]: 500, [ELA]: 1000 })], [], EU)
-
-    expect(bolso).toBe(500)
-  })
-
-  it('sem usuário conhecido, sobra o que é indiscutivelmente seu', () => {
-    expect(meuBolso([compra(100, ELA, { [EU]: 1, [ELA]: 1 })], [pessoal(30)], null)).toBe(30)
-  })
-
-  it('arredonda uma vez só, no fim', () => {
-    // 1/3 de 100 = 33,333… — a soma com o pessoal fecha em centavos.
-    const bolso = meuBolso([compra(100, ELA, { [EU]: 1, [ELA]: 2 })], [pessoal(0.01)], EU)
-
-    expect(bolso).toBe(33.34)
   })
 })
 

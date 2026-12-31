@@ -99,13 +99,10 @@ describe('compararPlano', () => {
     expect(r.realizado.sobra).toBeNull()
   })
 
-  it('a contribuição aos espaços entra no "Sai" realizado, como o "Meu mês" desconta', () => {
-    // salário 6.000, contribuição 2.000, gastos 1.000 → sobra 3.000 (e não 5.000)
-    const r = compararPlano(plano, { salario: 6000, contribuicoes: 2000, gastos: [{ categoria: 'Mercado', valor: 1000 }], aportes: 0 })
-    expect(r.realizado.sai).toBe(3000)
-    expect(r.realizado.sobra).toBe(3000)
-    // A contribuição não é gasto de categoria: não conta como "fora do plano".
-    expect(r.foraDoPlano).toBe(0)
+  it('o "Sai" realizado é o gasto real, sem contribuição somada por fora', () => {
+    const r = compararPlano(plano, { salario: 6000, gastos: [{ categoria: 'Mercado', valor: 1000 }], aportes: 0 })
+    expect(r.realizado.sai).toBe(1000)
+    expect(r.realizado.sobra).toBe(5000)
   })
 
   it('categoria do plano sem gasto no mês mede zero', () => {

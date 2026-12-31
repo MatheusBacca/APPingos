@@ -11,6 +11,7 @@
  */
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import type { MaybeRefOrGetter } from 'vue'
+import type { Database } from '~/types/database.types'
 import type { EstadoMeta, Meta, MetaAporte } from '~/types/meta'
 import type { OrigemLancamento } from '~/types/planejamento'
 import { useEspacoQuery } from '~/composables/useSpaceQuery'
@@ -35,17 +36,24 @@ export function useAportesDoMes(espaco: Espaco, competencia: MaybeRefOrGetter<st
   return useEspacoQuery(
     espaco,
     computed(() => ['metas', 'aportes-do-mes', toValue(competencia)]),
-    async (spaceId): Promise<AporteDoMes[]> => {
-      const { data, error } = await supabase
-        .from('meta_aporte')
-        .select('user_id, valor, data, meta:meta!inner(space_id)')
-        .eq('meta.space_id', spaceId)
-        .eq('competencia', toValue(competencia))
-
-      if (error) throw error
-      return (data ?? []).map(a => ({ user_id: a.user_id, valor: Number(a.valor), data: a.data }))
-    },
+    spaceId => buscarAportesDoMes(supabase, spaceId, toValue(competencia)),
   )
+}
+
+/** A busca de `useAportesDoMes` sem o cache — para quem lê vários espaços de uma vez. */
+export async function buscarAportesDoMes(
+  supabase: ReturnType<typeof useSupabaseClient<Database>>,
+  spaceId: string,
+  competencia: string,
+): Promise<AporteDoMes[]> {
+  const { data, error } = await supabase
+    .from('meta_aporte')
+    .select('user_id, valor, data, meta:meta!inner(space_id)')
+    .eq('meta.space_id', spaceId)
+    .eq('competencia', competencia)
+
+  if (error) throw error
+  return (data ?? []).map(a => ({ user_id: a.user_id, valor: Number(a.valor), data: a.data }))
 }
 
 export interface MetaComAportes extends Meta {
