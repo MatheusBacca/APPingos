@@ -9,7 +9,7 @@
  * O cliente chega de fora, e não por import, para a mesma função rodar na Edge
  * Function (Deno) e na verificação contra o banco local (Node).
  */
-import { criarConta, itemDaCompra, JANELA_DA_CONTA, itensDaCaixaNaConta, seloDoMes } from './conta-do-mes.ts'
+import { COBRANCAS_DA_COMPRA, criarConta, itemDaCompra, JANELA_DA_CONTA, itensDaCaixaNaConta, seloDoMes } from './conta-do-mes.ts'
 import type { AjusteDeFixa, CompraParaConta, DadosDaConta, TransacaoParaConta } from './conta-do-mes.ts'
 import { ligacoesPossiveis, paraLigar } from './compras-previstas.ts'
 import type { PrevistaLida } from './compras-previstas.ts'
@@ -65,7 +65,7 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
       .gte('competencia', mesesAntes(hoje, JANELA_DA_CONTA.antes)).lte('competencia', mesesAntes(hoje, -JANELA_DA_CONTA.depois)).order('compra_id').order('numero')),
     lerTudo<TransacaoParaConta>(() => banco
       .from('transacao_bancaria')
-      .select('id, descricao, valor, sentido, data, competencia, destino, motivo_exclusao, parcela_numero, parcelas_total, chave_compra, categoria_pluggy, estabelecimento_nome, contraparte_nome, pendente, conta:conta_bancaria(tipo)')
+      .select('id, descricao, valor, sentido, data, competencia, destino, motivo_exclusao, parcela_numero, parcelas_total, chave_compra, categoria_pluggy, estabelecimento_nome, contraparte_nome, pendente, conta_id, conta:conta_bancaria(tipo)')
       .eq('user_id', pessoa).is('destino', null).order('data').order('id')),
     lerTudo<PrevistaDaPessoa>(() => banco
       .from('compra_prevista')
@@ -81,7 +81,9 @@ export async function dadosDaPessoa(banco: Banco, pessoa: string, hoje: string) 
   const idsDeCompra = [...new Set(parcelas.map(p => p.compra_id))]
   for (let i = 0; i < idsDeCompra.length; i += 100) {
     const lote = await banco.from('compra')
-      .select('id, space_id, descricao, data_compra, parcelas, aplicacao, recorrente_id, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso)')
+      .select(`id, space_id, descricao, data_compra, parcelas, aplicacao, recorrente_id, categoria:categoria(nome, cor), participantes:compra_participante(user_id, peso), ${COBRANCAS_DA_COMPRA}`)
+      // A mesma compra pode ter lançamento de outra pessoa do espaço: aqui só os desta.
+      .eq('cobrancas.user_id', pessoa)
       .in('id', idsDeCompra.slice(i, i + 100))
     if (lote.error) throw new Error(lote.error.message)
     for (const c of lote.data as CompraParaConta[]) compras.set(c.id, c)

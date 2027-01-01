@@ -1,17 +1,19 @@
 <script setup lang="ts">
 /**
- * As faturas do mês da tela: o que o banco cobra, inteiro, e quanto disso é meu.
+ * As faturas do mês da tela: a minha parte de cada uma e, menor, o que o banco cobra.
  *
- * O total é o do banco porque é ele que sai da conta; a minha parte é a que entra
- * no meu mês. A diferença volta pelo acerto do casal.
+ * A soma das partes é o número do topo da tela ("Minha fatura") — a mesma conta. A
+ * inteira aparece porque é ela que se paga ao banco; a diferença volta pelo acerto.
  */
 import { nomeDoMes } from '@/lib/datas'
-import type { FaturaDoMes } from '~/lib/cartoes'
+import type { FaturaDoMes, MinhaFatura } from '~/lib/cartoes'
 import { useValoresOcultos } from '~/composables/useValoresOcultos'
 
 const props = defineProps<{
   competencia: string
-  faturas: Array<{ id: string, nome: string, banco: string, fatura: FaturaDoMes }>
+  faturas: Array<{ id: string, nome: string, banco: string } & MinhaFatura>
+  /** A minha parte em todas: vem da conta do mês, como o número do topo. */
+  minha: number
   carregando: boolean
   erro: boolean
   temCartao: boolean
@@ -19,10 +21,12 @@ const props = defineProps<{
 
 const { dinheiro } = useValoresOcultos()
 
-const total = computed(() => props.faturas.reduce((s, f) => s + f.fatura.total, 0))
-/** Se falta a parte de uma, a soma diria menos do que é. */
-const minha = computed(() => props.faturas.reduce<number | null>(
-  (s, f) => (s === null || f.fatura.minhaParte === null ? null : s + f.fatura.minhaParte), 0))
+/** Se falta o total de uma, a soma diria menos do que é. */
+const inteiras = computed(() => props.faturas.reduce<number | null>(
+  (s, f) => (s === null || f.fatura.total === null ? null : s + f.fatura.total), 0))
+const temAberta = computed(() => props.faturas.some(f => f.fatura.estado === 'aberta'))
+/** De alguma não se sabe a minha parte (ver `minhaFaturaDoMes`): a soma não a conta. */
+const faltaParte = computed(() => props.faturas.some(f => f.minha === null))
 
 const diaEMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 
@@ -35,33 +39,41 @@ function situacao(f: FaturaDoMes): string {
       : ['Só as parcelas até agora', vence]
   return partes.filter(Boolean).join(', ')
 }
+
+function inteira(f: FaturaDoMes, minha: number | null): string {
+  if (f.total === null) return 'o banco ainda não mandou a inteira'
+  // A minha parte já conta a parcela do mês que ele ainda não listou.
+  if (f.estado === 'aberta' && (minha ?? 0) > f.total) return `o banco listou ${dinheiro(f.total)} até agora`
+  return `inteira ${dinheiro(f.total)}${f.estado === 'aberta' ? ' até agora' : ''}`
+}
 </script>
 
 <template>
   <section class="rounded-lg border bg-card p-4" data-testid="faturas">
     <div class="flex items-baseline justify-between gap-2">
       <h2 class="text-sm font-medium">
-        <NuxtLink to="/orcamentos/open-finance" class="underline-offset-2 hover:underline">Faturas de {{ nomeDoMes(competencia).toLowerCase() }}</NuxtLink>
+        <NuxtLink to="/orcamentos/open-finance" class="underline-offset-2 hover:underline">Minhas faturas de {{ nomeDoMes(competencia).toLowerCase() }}</NuxtLink>
       </h2>
-      <span v-if="faturas.length" class="font-semibold tabular-nums">{{ dinheiro(total) }}</span>
+      <span v-if="faturas.length && !carregando" class="font-semibold tabular-nums" data-testid="minhas-faturas">{{ dinheiro(minha) }}</span>
     </div>
 
     <div v-if="carregando" class="mt-3 h-24 animate-pulse rounded-md bg-muted" />
     <template v-else-if="faturas.length">
-      <p v-if="minha !== null" class="text-xs text-muted-foreground">Sua parte: {{ dinheiro(minha) }}</p>
+      <p v-if="inteiras !== null" class="text-xs text-muted-foreground">Sua parte. Inteiras{{ temAberta ? ' até agora' : '' }}, para pagar aos bancos: {{ dinheiro(inteiras) }}</p>
+      <p v-if="faltaParte" class="text-xs text-muted-foreground">Falta a sua parte de alguma: o banco ainda não pôs as compras nela, ou elas são de antes do que foi lido.</p>
       <ul class="mt-2 divide-y">
         <li v-for="f in faturas" :key="f.id" class="flex items-start gap-3 py-2.5 last:pb-0">
           <SeloDoBanco :banco="f.banco" tamanho="sm" />
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium">{{ f.nome }}</p>
             <p class="text-xs text-muted-foreground">{{ situacao(f.fatura) }}</p>
-            <p v-if="f.fatura.projecao !== null && f.fatura.projecao > f.fatura.total" class="text-xs text-muted-foreground">
-              Deve fechar em {{ dinheiro(f.fatura.projecao) }}
+            <p v-if="f.fatura.projecao !== null && f.fatura.projecao > Math.max(f.fatura.total ?? 0, f.minha ?? 0)" class="text-xs text-muted-foreground">
+              A inteira deve fechar em {{ dinheiro(f.fatura.projecao) }}
             </p>
           </div>
           <div class="shrink-0 text-right">
-            <p class="text-sm tabular-nums">{{ dinheiro(f.fatura.total) }}</p>
-            <p v-if="f.fatura.minhaParte !== null" class="text-xs tabular-nums text-muted-foreground">sua parte {{ dinheiro(f.fatura.minhaParte) }}</p>
+            <p class="font-semibold tabular-nums" data-testid="minha-parte">{{ f.minha === null ? '—' : dinheiro(f.minha) }}</p>
+            <p class="max-w-32 text-xs tabular-nums text-muted-foreground">{{ inteira(f.fatura, f.minha) }}</p>
           </div>
         </li>
       </ul>

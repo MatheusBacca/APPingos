@@ -6,6 +6,9 @@
  * gasto, as parcelas, as compras previstas, a que se está simulando e, em cinza,
  * a estimativa do dia a dia. Clicar num mês o abre na tela.
  *
+ * Em "Meu mês" (`comFatura`) o que já é gasto se divide em minha fatura, com o mesmo
+ * valor do topo da tela, e o que é fora do cartão. A régua continua sendo a do total.
+ *
  * É a metade de cima do cartão do calendário (`CalendarioDoMes`): aqui se escolhe o
  * mês, ali se veem os dias dele. A moldura é da página. A legenda leva os valores do
  * mês apontado, para não repetir as mesmas séries numa caixa de detalhe.
@@ -25,6 +28,7 @@ const props = defineProps<{
   selecionado: string
   /** O mês aberto, que pode estar fora dos do gráfico: a legenda continua sendo dele. */
   aberto: ContaDoMes
+  comFatura?: boolean
 }>()
 
 const emit = defineEmits<{ selecionar: [competencia: string] }>()
@@ -32,6 +36,9 @@ const emit = defineEmits<{ selecionar: [competencia: string] }>()
 const { dinheiro, ocultos } = useValoresOcultos()
 
 const SERIES = [
+  { chave: 'fatura', rotulo: 'Minha fatura', classe: 'bg-[var(--serie-gasto)]' },
+  { chave: 'fora', rotulo: 'Fora do cartão', classe: 'bg-[var(--serie-fora)]' },
+  { chave: 'fixas', rotulo: 'Contas fixas que faltam', classe: 'bg-[var(--serie-gasto)] opacity-50' },
   { chave: 'gasto', rotulo: 'Gasto ou conta fixa', classe: 'bg-[var(--serie-gasto)]' },
   { chave: 'parcelas', rotulo: 'Parcelas', classe: 'bg-[var(--serie-parcela)]' },
   { chave: 'previstas', rotulo: 'Compras previstas', classe: 'bg-[var(--serie-prevista)]' },
@@ -41,9 +48,13 @@ const SERIES = [
 
 function linhaDe(m: ContaDoMes) {
   const simulando = props.simulando.get(m.competencia) ?? 0
+  const fatura = props.comFatura ? m.fatura : null
   const valores = {
-    gasto: m.gasto - m.parcelas + m.totalFixas,
-    parcelas: m.parcelas,
+    fatura: fatura?.gasto ?? 0,
+    fora: fatura?.foraDoCartao ?? 0,
+    fixas: fatura ? m.totalFixas : 0,
+    gasto: fatura ? 0 : m.gasto - m.parcelas + m.totalFixas,
+    parcelas: fatura ? 0 : m.parcelas,
     previstas: m.totalPrevistas,
     simulando,
     estimativa: m.estimativa,
@@ -82,11 +93,14 @@ const tabela = ref(false)
 
     <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="legenda-do-mes">
       <li v-if="!tabela" class="font-medium text-foreground">
-        {{ formatarMes(foco.competencia) }}: <span class="tabular-nums">{{ dinheiro(foco.total) }}</span><template v-if="foco.selo"> ({{ SELO_ROTULO[foco.selo] }})</template>
+        {{ formatarMes(foco.competencia) }}<template v-if="!comFatura">: <span class="tabular-nums">{{ dinheiro(foco.total) }}</span><template v-if="foco.selo"> ({{ SELO_ROTULO[foco.selo] }})</template></template>
       </li>
       <li v-for="s in series" :key="s.chave" class="flex items-center gap-1.5">
         <span class="size-2.5 rounded-sm" :class="s.classe" aria-hidden="true" />{{ s.rotulo }}
-        <span v-if="!tabela" class="tabular-nums text-foreground">{{ dinheiro(foco.valores[s.chave]) }}</span>
+        <span v-if="!tabela" class="tabular-nums text-foreground" :class="s.chave === 'fatura' ? 'font-semibold' : ''" :data-testid="`legenda-${s.chave}`">{{ dinheiro(foco.valores[s.chave]) }}</span>
+      </li>
+      <li v-if="comFatura && !tabela">
+        Total: <span class="tabular-nums text-foreground">{{ dinheiro(foco.total) }}</span><template v-if="foco.selo"> ({{ SELO_ROTULO[foco.selo] }})</template>
       </li>
       <li v-if="regua" class="flex items-center gap-1.5">
         <span class="w-4 border-t-2 border-dashed border-foreground/70" aria-hidden="true" />Referência: {{ dinheiro(regua) }}
@@ -130,7 +144,7 @@ const tabela = ref(false)
               type="button"
               class="group relative flex h-full min-w-0 flex-1 flex-col justify-end rounded-sm outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
               :class="l.competencia === selecionado ? 'bg-muted/60' : ''"
-              :aria-label="`${formatarMes(l.competencia)}: ${dinheiro(l.total)}${l.selo ? `, ${SELO_ROTULO[l.selo]}` : ''}`"
+              :aria-label="`${formatarMes(l.competencia)}: ${comFatura ? `minha fatura ${dinheiro(l.valores.fatura)}, total ` : ''}${dinheiro(l.total)}${l.selo ? `, ${SELO_ROTULO[l.selo]}` : ''}`"
               :aria-pressed="l.competencia === selecionado"
               @pointerenter="emFoco = l.competencia"
               @focus="emFoco = l.competencia"

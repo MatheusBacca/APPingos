@@ -23,8 +23,12 @@ const SECOES = [
     texto: '"Meu mês" é o que é só seu mais a sua parte das compras divididas, de qualquer origem. "Casal" é o que vocês compraram juntos, pelo valor cheio, igual para os dois. Um não se soma ao outro: a sua parte já está dentro do casal. Salário, faturas e extrato são seus e não aparecem na visão do casal.',
   },
   {
+    titulo: 'Minha fatura',
+    texto: 'Em "Meu mês", o número grande é a sua parte nas faturas do mês escolhido, as que vencem no mês seguinte: suas compras no cartão, a sua parte das divididas, as parcelas do mês que o banco ainda não listou e o que espera destino na caixa de entrada. É o mesmo valor em "Mês a mês" e em "Faturas". "Fora do cartão" é o resto: Pix, transferência, conta e a sua parte do que outra pessoa pagou. O total do mês soma os dois, e é ele que se compara com o planejamento e sai do salário.',
+  },
+  {
     titulo: 'Bem, Atenção ou Mal',
-    texto: 'É a cor dos valores de "Gasto até agora" e "Deve fechar em": verde vai bem, amarelo pede atenção, vermelho vai mal. Compara como o mês deve fechar com o seu limite: as saídas do planejamento ativo em "Meu mês", a soma das contribuições em "Casal". Até o limite vai bem; até 10% acima, atenção; daí em diante, mal. Sem planejamento, o limite é a média dos três últimos meses. Quando o seu mês piora, chega um aviso no sino.',
+    texto: 'É a cor do total do mês em "Meu mês" e dos valores de "Gasto até agora" e "Deve fechar em" em "Casal": verde vai bem, amarelo pede atenção, vermelho vai mal. Compara como o mês deve fechar com o seu limite: as saídas do planejamento ativo em "Meu mês", a soma das contribuições em "Casal". Até o limite vai bem; até 10% acima, atenção; daí em diante, mal. Sem planejamento, o limite é a média dos três últimos meses. Quando o seu mês piora, chega um aviso no sino.',
   },
   {
     titulo: 'Como o mês deve fechar',
@@ -40,7 +44,7 @@ const SECOES = [
   },
   {
     titulo: 'Faturas',
-    texto: 'O valor cheio que cada cartão cobra, com a sua parte embaixo. O mês da fatura é o do ciclo: a que vence em janeiro é a de dezembro.',
+    texto: 'A sua parte em cada cartão e, menor, a fatura inteira, que é o que se paga ao banco; a diferença volta no acerto do casal. O mês da fatura é o do ciclo: a que vence em janeiro é a de dezembro.',
   },
   {
     titulo: 'Interesses',
