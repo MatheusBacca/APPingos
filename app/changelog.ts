@@ -48,6 +48,12 @@ export interface Lancamento {
  */
 export const LANCAMENTOS: Lancamento[] = [
   {
+    versao: '1.24.0',
+    titulo: 'Sua fatura do mês em destaque',
+    descricao: 'Em Orçamentos, "Meu mês" abre com a sua parte nas faturas do mês, igual no gráfico e na lista de cartões. Pix e transferências ficam à parte, e o total continua comparado com o planejamento.',
+    data: '2026-12-31',
+  },
+  {
     versao: '1.23.0',
     titulo: 'Veja o mês antes de ele chegar',
     descricao: 'A tela de Orçamentos mostra quanto o mês deve fechar, seu e do casal, com calendário e os próximos meses. E as contas de todo mês, como assinaturas, entram sozinhas quando o banco traz.',
